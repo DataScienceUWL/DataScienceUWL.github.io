@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prerequisite Refresher | DS 776</title>
+<meta name="description" content="What this course assumes you already know">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<nav class="crumbs"><a href="index.html">&larr; DS 776</a></nav>
+<main id="main-content">
+
+<h1>Prerequisite Refresher</h1>
+<p class="course-info">DS 776 &mdash; Deep Learning: NLP and Generative AI &middot; What this course assumes you already know</p>
+
+<p><strong>A refresher, not a prerequisite test.</strong> DS 740 covers
+all of this, but if you took it a few semesters ago some of it has gone
+quiet. Five ideas, about twenty minutes. Everything here gets
+<em>used</em> in DS 776 without being re-taught, so it is worth a skim
+in week 1.</p>
+<p>If you have not taken DS 740 at all, read <a
+href="before-you-start.html">BEFORE_YOU_START.md</a> instead — it is
+longer and points at chapters.</p>
+<hr />
+<h2 id="1-precision-recall-and-why-they-trade-off">1. Precision, recall,
+and why they trade off</h2>
+<p>This is the one that matters most, because from week 7 onward the
+arguments turn on it.</p>
+<p>Your model says "this is personal data." Two ways to be wrong:</p>
+<table>
+<thead>
+<tr class="header">
+<th></th>
+<th>model says yes</th>
+<th>model says no</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>actually yes</strong></td>
+<td>true positive</td>
+<td><strong>false negative</strong> — a miss</td>
+</tr>
+<tr class="even">
+<td><strong>actually no</strong></td>
+<td><strong>false positive</strong> — a false alarm</td>
+<td>true negative</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Precision</strong> = of everything you flagged, how much was
+right. <code>TP / (TP + FP)</code> → <em>"when it speaks, can I trust
+it?"</em></li>
+<li><strong>Recall</strong> = of everything that was there, how much did
+you find. <code>TP / (TP + FN)</code> → <em>"did it miss
+anything?"</em></li>
+<li><strong>F1</strong> = the harmonic mean, <code>2PR / (P + R)</code>.
+One number, which is convenient and occasionally misleading.</li>
+</ul>
+<p><strong>They trade off.</strong> Flag everything and recall goes to
+1.0 while precision collapses. Flag only what you are certain of and
+precision rises while recall falls. Moving a threshold slides you along
+that curve; it does not escape it.</p>
+<p><strong>Which one matters is a question about consequences, not about
+models.</strong> In week 7 you redact personal data from documents. A
+<strong>missed</strong> credit-card number is a disclosure; an
+<strong>over-redaction</strong> is an inconvenience. Those costs are
+wildly unequal, so recall carries the consequence — and ranking the
+approaches by F1 quietly treats both errors as equally bad. One of the
+arms you will measure has the best F1 and the <em>second</em>-best
+recall. Picking by F1 there is a defensible-looking mistake.</p>
+<blockquote>
+<p>If you have seen <strong>sensitivity</strong> and
+<strong>specificity</strong> instead, sensitivity <em>is</em> recall.
+Specificity is a different quantity (<code>TN / (TN + FP)</code>), and
+precision has no single clean synonym — the nearest is positive
+predictive value.</p>
+</blockquote>
+<h2 id="2-train-validation-test--and-why-a-leak-is-fatal">2. Train,
+validation, test — and why a leak is fatal</h2>
+<ul>
+<li><strong>Train</strong> — the model fits on this.</li>
+<li><strong>Validation</strong> — you tune and choose on this. Looking
+at it many times is fine; that is what it is for.</li>
+<li><strong>Test</strong> — you touch it <strong>once</strong>, at the
+end, to report a number.</li>
+</ul>
+<p>The rule underneath all three: <strong>a score is only meaningful on
+data the model has not seen.</strong> Once a decision has been
+influenced by some data, that data can no longer measure you
+honestly.</p>
+<p>This is not academic here. In week 6 you will check the dataset's own
+published test split and find that <strong>100% of its test headlines
+also appear in its training set.</strong> Anyone who evaluates on it
+gets a flattering, meaningless number. You will make your own split
+instead — and the lesson is that <em>checking</em> is the habit, not
+trusting the label on the folder.</p>
+<h2 id="3-always-get-a-trivial-baseline-first">3. Always get a trivial
+baseline first</h2>
+<p>Before any model: what does the stupidest possible answer score?</p>
+<p>For classification that is usually the <strong>majority-class
+baseline</strong> — always guess the most common label. In week 6 that
+is <strong>0.520</strong>, because the data is roughly balanced. So a
+model at 0.60 has learned very little, and one at 0.886 has learned a
+lot.</p>
+<p>Without the baseline, accuracy is a number with no scale. This reflex
+costs one line of code and it is the first thing a reviewer will ask
+for.</p>
+<h2 id="4-logistic-regression-in-one-paragraph">4. Logistic regression,
+in one paragraph</h2>
+<p>A linear model for classification: it takes a weighted sum of your
+input features and squashes it through a logistic function to get a
+probability between 0 and 1. Fast, convex, interpretable, no
+hyperparameter tuning in the simple case.</p>
+<p>You need it in week 6, where one arm is <strong>frozen embeddings
+plus logistic regression</strong> — turn each document into a fixed
+vector with a pretrained model, then fit a plain linear classifier on
+those vectors. It is the cheapest arm in the comparison, it is fully
+local, and it will do better than you expect.</p>
+<h2 id="5-overfitting--the-word-for-what-you-are-about-to-see">5.
+Overfitting — the word for what you are about to see</h2>
+<p>A model <strong>overfits</strong> when it keeps improving on the data
+it trained on while getting worse on data it has not seen. It has
+started memorising examples instead of learning the pattern.</p>
+<p>In week 1 you will watch it happen: training loss ends at
+<strong>0.060</strong> while test loss ends at <strong>0.893</strong>,
+more than ten times higher. That gap <em>is</em> overfitting. The
+accompanying accuracy still looks fine (0.950), which is the part worth
+remembering — <strong>accuracy and loss can disagree, and the gap
+between train and test is the thing to watch.</strong></p>
+<hr />
+<h2 id="what-you-do-not-need">What you do <em>not</em> need</h2>
+<p>No deep learning background. Week 1 has you write a training loop by
+hand, from gradient descent up, precisely so that nothing about it is
+taken on faith. Any neural-network material you have seen is a bonus,
+not a dependency.</p>
+<p>Also not needed: backpropagation derivations, cross-validation (this
+course uses a single held-out split throughout), and confusion-matrix
+arithmetic beyond §1 above.</p>
+</main>
+<footer>
+<p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
+   <a href="index.html">Course resources</a> &middot; Updated 2026-11-30</p>
+</footer>
+</body>
+</html>
