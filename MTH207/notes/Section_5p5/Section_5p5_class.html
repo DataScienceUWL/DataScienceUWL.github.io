@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title> &mdash;  </title>
+<script>window.MathJax={tex:{inlineMath:[['$','$'],['\\(','\\)']],
+  displayMath:[['$$','$$'],['\\[','\\]']]},options:{enableMenu:false},
+  loader:{load:['[tex]/ams','a11y/assistive-mml']}};</script>
+<script id="MathJax-script" async
+  src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+<style>
+:root{--ink:#0D1B2A;--slate:#415A77;--amber:#E0A800;--bg:#FDFBF7;--rule:#dcd8d0;
+  /* Line length, in characters, so it holds at every font size. 46ch was at the
+     narrow end of the readable 45-75 band and left half the width empty. This
+     is the AT-HOME value; the projected build overrides it below, because there
+     the scarce thing is screen area, not eye travel -- the font is already
+     ~30px on a 1920 screen, so a longer line is still easy to scan and buys
+     fewer scroll steps. */
+  --measure:68ch}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);
+  /* Projected on a 1920 screen this lands near 30px, which is legible from the
+     back of the room; on a laptop later it falls back to comfortable reading. */
+  font:clamp(17px,1.55vw,30px)/1.6 Georgia,'Times New Roman',serif}
+/* Projected: one beat per screen, and scroll-snap so it cannot land halfway and
+   expose the next thing. Read later: it is just a long page. */
+:root{--measure:88ch}
+main{scroll-snap-type:y proximity}
+.beat{scroll-snap-align:start;min-height:100vh}
+.beat{padding:2.4rem 6vw 3rem;
+  border-bottom:1px solid var(--rule);display:flex;flex-direction:column;justify-content:center}
+h1{font-size:1.9rem;margin:0 0 .3rem}
+h2{font-size:1.6rem;line-height:1.25;margin:0 0 1.4rem;color:var(--ink)}
+h2.cont{color:var(--slate);font-size:1.3rem}
+p{margin:0 0 .9rem;max-width:var(--measure)}
+ul{max-width:var(--measure)}
+.turn{border-left:6px solid var(--amber);padding:.9rem 1.2rem;margin:1.2rem 0;background:#fffdf5}
+.turn.my{border-left-color:var(--slate);background:#f6f8fb}
+.badge{display:inline-block;font:600 .72rem/1 system-ui,sans-serif;letter-spacing:.09em;
+  text-transform:uppercase;background:var(--amber);color:#3a2c00;padding:.32rem .6rem;
+  border-radius:3px;margin-bottom:.7rem}
+.turn.my .badge{background:var(--slate);color:#fff}
+.turn .work{font-size:.85rem;color:var(--slate);font-style:italic;margin:.6rem 0 0}
+.key{border-left:6px solid var(--ink);background:#f2f3f5;padding:.9rem 1.2rem;margin:1.2rem 0}
+.sol.shown{margin:1.1rem 0;border-left:5px solid var(--slate);background:#fff;
+  padding:.7rem 1.1rem;border-radius:0 5px 5px 0}
+.sol-label{display:block;font:600 .78rem/1 system-ui,sans-serif;letter-spacing:.05em;
+  text-transform:uppercase;color:var(--slate);margin-bottom:.5rem}
+details.sol{margin:1.1rem 0;border:1px solid var(--rule);border-radius:5px;background:#fff}
+details.sol summary{cursor:pointer;padding:.75rem 1.1rem;font:600 .95rem system-ui,sans-serif;
+  color:var(--slate)}
+details.sol[open] summary{border-bottom:1px solid var(--rule)}
+details.sol > :not(summary){padding:0 1.1rem}
+details.sol > p:last-child{padding-bottom:.9rem}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:2rem;
+  max-width:min(100%, calc(var(--measure) * 1.25))}
+@media(max-width:800px){.cols{grid-template-columns:1fr}}
+table{border-collapse:collapse;margin:.6rem 0}
+table caption{caption-side:top;text-align:left;font-size:.8rem;color:var(--slate);padding-bottom:.3rem}
+th,td{border-bottom:1px solid var(--rule);padding:.3rem .9rem .3rem 0;text-align:left}
+th{border-bottom:2px solid var(--ink)}
+.boxed{margin:1.1rem 0;padding:.8rem 1.1rem;border-radius:5px;background:#fff;
+  border:1px solid var(--rule)}
+.boxed.dfn{border-left:5px solid var(--ink)}
+.boxed.thm{border-left:5px solid var(--amber)}
+.boxed.ex{border-left:5px solid var(--slate)}
+.badge.dfn{background:var(--ink);color:#fff}
+.badge.thm{background:var(--amber);color:#3a2c00}
+.ex{margin:1rem 0}
+.workspace{min-height:5.5rem;border-bottom:1px dashed var(--rule);margin:.8rem 0 1.4rem}
+.badge.ex{background:var(--ink);color:#fff}
+.grid-item{margin:0}
+/* A figure is not prose. --measure is a READING measure -- how far the eye
+   travels across a line of text -- and has no business capping a diagram: on a
+   1920 projector it left roughly 370px empty beside every wide plot. So a
+   figure takes the full beat width and centres, and scale=N is now read as a
+   fraction of THAT, still centred, not of the reading measure. An img keeps
+   max-width (not width), so a small figure centres at its natural size instead
+   of being upscaled into blur.
+
+   No height cap: a beat is allowed to be taller than the screen. This is a
+   scrolling document, not a slide -- min-height:100vh is a floor. The
+   "over-tall slide scrolls its title away" rule belongs to the retired reveal
+   decks, which is why deck_check only geometry-checks when _slides.html
+   exists. */
+figure{margin:1.2rem auto;max-width:100%}
+figure img{max-width:100%;height:auto;display:block;margin:0 auto}
+button.zoom{padding:0;border:1px solid var(--rule);background:none;cursor:zoom-in;
+  border-radius:3px;display:block;max-width:100%}
+button.zoom:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+dialog.lb{border:none;padding:0;max-width:96vw;max-height:96vh;background:transparent}
+dialog.lb::backdrop{background:rgba(13,27,42,.88)}
+dialog.lb img{max-width:96vw;max-height:88vh;object-fit:contain;background:#fff}
+dialog.lb .close{position:absolute;top:.5rem;right:.75rem;font:1.6rem/1 system-ui,sans-serif;
+  background:#fff;border:1px solid var(--rule);border-radius:4px;cursor:pointer;padding:.1em .45em}
+figcaption{font-size:.85rem;color:var(--slate);margin-top:.4rem;text-align:center}
+header.top{padding:2rem 8vw 1rem;border-bottom:2px solid var(--ink)}
+header.top p{color:var(--slate);margin:.2rem 0 0}
+.dm{margin:.9rem 0;text-align:center}
+/* A derivation advanced by one button. [hidden] needs !important because .stp
+   sets display, which would otherwise win over the UA's hidden rule. */
+/* An equation chain. display:table so the three columns agree across rows --
+   that is the whole point: the = signs must line up. */
+.chain{display:table;margin:1.1rem 0 .4rem;border-collapse:collapse;
+  /* .beat is a column flexbox, which stretches its children to full width --
+     a shrink-to-fit table then became 1408px and the LHS floated to the far
+     right. align-self keeps the table the width of its own contents. */
+  align-self:start}
+.daybreak{display:flex;align-items:center;gap:1rem;margin:2.2rem 0 1.6rem;
+  color:var(--slate);font:600 .8rem/1 system-ui,sans-serif;letter-spacing:.1em;
+  text-transform:uppercase}
+.daybreak::before,.daybreak::after{content:"";flex:1;height:1px;
+  background:var(--rule)}
+.practicelink{margin:1.4rem 0 0}
+.practicelink a{display:inline-block;border:1px solid var(--amber);
+  border-radius:4px;padding:.45rem .9rem;color:var(--ink);text-decoration:none;
+  font:600 .9rem/1 system-ui,sans-serif;background:#fffdf5}
+.practicelink a:hover{background:var(--amber);color:#3a2c00}
+.chain.gen .ch-y{max-width:44ch;padding-left:1.6rem}
+.gc-cap{display:block;margin:0 0 .35rem;font:600 .82rem/1.3 system-ui,sans-serif;
+  letter-spacing:.02em;color:#5b6b7a;text-transform:uppercase}
+.ch-row{display:table-row}
+/* Row spacing. .12rem was fine while every row was one line tall, but a
+   chain whose rows are stacked fractions -- dividing inside a square root,
+   say -- ran them together with nothing to separate one step from the next.
+   These are table cells, so padding is the only lever; margin does nothing. */
+.ch-l,.ch-e,.ch-r,.ch-y{display:table-cell;vertical-align:middle;padding:.45rem 0}
+.ch-l{text-align:right}
+.ch-e{text-align:center;padding-left:.5rem;padding-right:.5rem}
+.ch-r{text-align:left}
+/* The reason column. Set back and lighter so the algebra still reads as the
+   line and the citation as an annotation on it, not a second equation. */
+.ch-y{text-align:left;padding-left:2.2rem;font-size:.82em;color:#5b6b7a;
+  font-style:italic;max-width:26ch}
+.chain [hidden]{display:none!important}
+@media print{.chain [hidden]{display:table-cell!important}
+  .chain .ch-row[hidden]{display:table-row!important}}
+.steps{margin:1.1rem 0}
+.steps .stp{display:block;margin:.2rem 0}
+.steps [hidden]{display:none!important}
+.chain button.more,
+.steps button.more,
+details.sol button.more{font:.8rem/1 system-ui,sans-serif;color:var(--amber);
+  background:none;border:1px solid var(--amber);border-radius:50%;
+  width:2rem;height:2rem;padding:0;cursor:pointer;margin-top:.5rem;
+  display:inline-flex;align-items:center;justify-content:center}
+.chain button.more:hover,
+.steps button.more:hover,
+details.sol button.more:hover{background:#fff8e2}
+.chain button.more:focus-visible,
+.steps button.more:focus-visible,
+details.sol button.more:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+@media print{.steps .stp{display:block!important}.steps button.more{display:none}}
+/* The in-page reveal. This used to be a text link to the twin page, and it was
+   missed constantly -- it looked like navigation, because it was. A filled
+   button that says what it does, in the first thing you see, is the fix. */
+/* --slate, not --blue: this palette has no --blue, and an undefined custom
+   property is not an error -- the background simply did not paint and the
+   button was white text on a cream page. Invisible, and working perfectly. */
+.revealall{font:600 1rem system-ui,sans-serif;cursor:pointer;
+  margin:.6rem 0 .2rem;padding:.55rem 1.1rem;border-radius:8px;
+  border:2px solid var(--slate);background:var(--slate);color:#fff}
+.revealall:hover{filter:brightness(1.12)}
+.revealall:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.revealall[aria-pressed="true"]{background:var(--bg);color:var(--slate)}
+@media print{.revealall{display:none}}
+.switch{margin:.35rem 0 0}
+.switch a{font:.9rem system-ui,sans-serif;color:var(--blue);text-decoration:none;
+  border-bottom:1px solid currentColor;padding-bottom:1px}
+.switch a:hover{border-bottom-width:2px}
+.switch a:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+@media print{.switch{display:none}}
+.hint{position:fixed;right:1rem;bottom:1rem;font:.72rem system-ui,sans-serif;color:var(--slate);
+  background:#fff;border:1px solid var(--rule);border-radius:4px;padding:.35rem .6rem;opacity:.75}
+@media print{.beat{min-height:auto;page-break-inside:avoid}.hint{display:none}
+  details.sol{break-inside:avoid}details.sol summary{display:none}}
+</style></head>
+<body>
+<header class="top">
+  <h1> &nbsp;</h1>
+  <p>  &mdash; </p>
+  <p class="switch"><button class="revealall" type="button" aria-pressed="false">Reveal all answers</button></p>
+</header>
+<main>
+<section class="beat" aria-label="Every Rule We Have Runs Backwards Except One" data-source-line="39">
+  <h2>Every Rule We Have Runs Backwards Except One</h2>
+<p>The table handles anything that is a sum of standard pieces. It does nothing
+at all with $\displaystyle\int x\,e^{x^{2}}dx$ &mdash; and that integrand is not
+exotic, it is a product of two things we know.</p>
+  <div class="key"><p><strong>Where did our derivative rules go?</strong> The power, product and
+quotient rules all turned into table rows or into “rewrite it first”. The
+<strong>Chain Rule</strong> did not. It is the one rule with no backwards version yet,
+and substitution is that version.</p></div>
+<p>Look at what the Chain Rule does, and read it right to left:</p>
+<div class="dm">$$\frac{d}{dx}\,F(g(x)) = F'(g(x))\,g'(x) \qquad\Longrightarrow\qquad \int F'(g(x))\,g'(x)\,dx = F(g(x)) + C$$</div>
+  <div class="key"><p>⚠ <strong>So the integrals substitution can do have a shape</strong>: an
+<strong>inside function</strong> $\displaystyle g(x)$, and <strong>its own derivative</strong> multiplying
+the rest. Finding that shape is the whole skill. The integration afterwards is
+always easy &mdash; if it is not, the substitution was wrong.</p></div>
+</section>
+<section class="beat" aria-label="The Substitution Rule, and the Bookkeeping" data-source-line="66">
+  <h2>The Substitution Rule, and the Bookkeeping</h2>
+<div class="boxed thm"><span class="badge thm">Theorem &mdash; The Substitution Rule</span><p>If $\displaystyle u = g(x)$ is differentiable and $\displaystyle f$ is continuous, then</p>
+<div class="dm">$$\int f(g(x))\,g'(x)\,dx = \int f(u)\,du$$</div></div>
+<p>In practice it is three lines of bookkeeping:</p>
+<ul><li><strong>Choose</strong> $\displaystyle u = g(x)$ &mdash; the inside function.</li><li><strong>Differentiate</strong> it: $\displaystyle \dfrac{du}{dx} = g'(x)$, so $\displaystyle du = g'(x)\,dx$.</li><li><strong>Replace</strong> every $\displaystyle x$ and every $\displaystyle dx$. ⚠ If any $\displaystyle x$ survives, the
+      substitution has not worked.</li></ul>
+  <div class="key"><p>⚠ <strong>$\displaystyle du$ is not decoration.</strong> $\displaystyle \int f(u)$ with no $\displaystyle du$ is not an
+integral, and the factor you need to produce $\displaystyle du$ is exactly the $\displaystyle g'(x)$ the
+Chain Rule left behind. Students who treat $\displaystyle du$ as punctuation lose the factor
+and the answer is off by a constant &mdash; or by a whole function.</p></div>
+</section>
+<section class="beat" aria-label="Three Types, and Telling Them Apart Is the Skill" data-source-line="110">
+  <h2>Three Types, and Telling Them Apart Is the Skill</h2>
+<p>Every substitution problem you will meet is one of three, and the difference
+is <strong>what happens after you compute $\displaystyle du$</strong>.</p>
+<table><caption>The same radical three times. Only the front of the integrand changes.</caption><tr><th scope="col">type</th><th scope="col">the integral</th><th scope="col">after $\displaystyle u = $ inside, $\displaystyle du = \ldots$</th></tr><tr><td><strong>I</strong></td><td>$\displaystyle\int 3x^{2}\sqrt{x^{3}+4}\,dx$</td><td>$\displaystyle du = 3x^{2}dx$ is <strong>exactly</strong> what is there</td></tr><tr><td><strong>II</strong></td><td>$\displaystyle\int x^{2}\sqrt{x^{3}+4}\,dx$</td><td>$\displaystyle du = 3x^{2}dx$, so a <strong>constant</strong> must be fixed</td></tr><tr><td><strong>III</strong></td><td>$\displaystyle\int x\sqrt{x-4}\,dx$</td><td>$\displaystyle du = dx$, but a stray $\displaystyle x$ is <strong>left over</strong></td></tr></table>
+  <div class="key"><p>⚠ <strong>Types I and II differ by one digit.</strong> Same $\displaystyle u$, same
+radical &mdash; the only question is whether the $\displaystyle 3$ is already in front. If it
+is, substitute and go; if it is not, put the missing constant in by hand. A
+student who sees these as two different problems will invent a rule that does
+not exist.</p></div>
+  <div class="key"><p>⚠ <strong>Type III is the one that looks broken.</strong> The $\displaystyle du$ is clean,
+and yet an $\displaystyle x$ survives. That does not mean the substitution failed &mdash; it
+means there is one more thing to replace, and $\displaystyle u = x-4$ can be solved
+backwards to do it.</p></div>
+</section>
+<section class="beat" aria-label="My Turn: Type I --- the $du$ Is Already There" data-source-line="142">
+  <h2>My Turn: Type I --- the $du$ Is Already There</h2>
+  <div class="turn my"><span class="badge">My turn</span><p>Evaluate $\displaystyle\int 3x^{2}\sqrt{x^{3}+4}\,dx$.</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">choose, differentiate, replace &mdash; and nothing needs fixing</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle \int 3x^{2}\sqrt{x^{3}+4}\,dx$</span><span class="ch-y">the inside function is under the radical, so let $\displaystyle u = x^{3}+4$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \int \sqrt{u}\,du$</span><span class="ch-y">$\displaystyle du = 3x^{2}dx$, which is exactly what sits in front of the radical</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \int u^{1/2}\,du$</span><span class="ch-y">write the radical as a power before using the power rule</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{u^{3/2}}{3/2} + C$</span><span class="ch-y">power rule in $\displaystyle u$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{2}{3}\left(x^{3}+4\right)^{3/2} + C$</span><span class="ch-y">substitute back &mdash; the answer must be a function of $\displaystyle x$</span></div>
+    <button type="button" class="more" aria-label="Next step of choose, differentiate, replace &mdash; and nothing needs fixing">&#9654;</button>
+  </div>
+  <div class="key"><p><strong>That is Type I, and it is the whole method with nothing in
+the way.</strong> ⚠ Check it by differentiating: the Chain Rule puts the $\displaystyle 3x^{2}$
+back, which is the clearest evidence that substitution is the Chain Rule run
+backwards.</p></div>
+</section>
+<section class="beat" aria-label="My Turn: Type II --- Fix the Constant" data-source-line="165">
+  <h2>My Turn: Type II --- Fix the Constant</h2>
+  <div class="turn my"><span class="badge">My turn</span><p>Now the same integral with the $\displaystyle 3$ removed:
+$\displaystyle\int x^{2}\sqrt{x^{3}+4}\,dx$.</p></div>
+  <details class="sol"><summary>Show: Same u = x^ 3 +4 ,&hellip;</summary>
+<p>Same $\displaystyle u = x^{3}+4$, same $\displaystyle du = 3x^{2}dx$. There is no $\displaystyle 3$
+in the integrand, so solve $\displaystyle du$ for what <em>is</em> there:</p>
+<div class="dm">$$x^{2}\,dx = \frac{1}{3}\,du$$</div>
+<div class="dm">$$\int x^{2}\sqrt{x^{3}+4}\,dx = \frac{1}{3}\int u^{1/2}\,du$$</div>
+<div class="dm">$$= \frac{1}{3}\cdot\frac{2}{3}u^{3/2} + C = \frac{2}{9}\left(x^{3}+4\right)^{3/2} + C$$</div>
+  </details>
+  <div class="key"><p>⚠ <strong>Only a CONSTANT can be moved like this.</strong> $\displaystyle \frac{1}{3}$
+comes outside the integral because constants may; a stray $\displaystyle x$ may
+<strong>not</strong>. If what is missing is a function of $\displaystyle x$ rather than a number,
+you are not in Type II &mdash; you are in Type III, or the substitution is wrong.</p></div>
+</section>
+<section class="beat" aria-label="Your Turn: Two of Your Own" data-source-line="189">
+  <h2>Your Turn: Two of Your Own</h2>
+  <div class="turn your"><span class="badge">Your turn</span><p>Evaluate each. In both, pick $\displaystyle u$, then solve $\displaystyle du$ for what the
+integrand actually has.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> $\displaystyle\int x\,e^{x^{2}}\,dx$   
+<strong>(b)</strong> $\displaystyle\int \frac{1}{5x-2}\,dx$</p></div>
+  <details class="sol"><summary>Show: (a)</summary>
+<p><strong>(a)</strong> $\displaystyle u = x^{2}$, so $\displaystyle du = 2x\,dx$, and therefore
+$\displaystyle x\,dx = \frac{1}{2}\,du$:</p>
+<div class="dm">$$\int x\,e^{x^{2}}\,dx = \frac{1}{2}\int e^{u}\,du$$</div>
+<div class="dm">$$= \frac{1}{2}e^{u} + C$$</div>
+<div class="dm">$$= \frac{1}{2}e^{x^{2}} + C$$</div>
+  </details>
+  <details class="sol"><summary>Show: (b)</summary>
+<p><strong>(b)</strong> $\displaystyle u = 5x-2$, so $\displaystyle du = 5\,dx$, and therefore
+$\displaystyle dx = \frac{1}{5}\,du$:</p>
+<div class="dm">$$\int \frac{1}{5x-2}\,dx = \frac{1}{5}\int \frac{1}{u}\,du$$</div>
+<div class="dm">$$= \frac{1}{5}\ln|u| + C$$</div>
+<div class="dm">$$= \frac{1}{5}\ln|5x-2| + C$$</div>
+  </details>
+  <div class="key"><p>Both needed the same repair, and neither needed anything clever.
+⚠ A constant came out front; nothing else moved.</p></div>
+</section>
+<section class="beat" aria-label="Your Turn: Find the Inside Function" data-source-line="219">
+  <h2>Your Turn: Find the Inside Function</h2>
+<p>In each one the inside function is sitting in plain sight, and its derivative
+is the other factor.</p>
+  <div class="turn your"><span class="badge">Your turn</span><p>Evaluate each.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> $\displaystyle\int x^{2}\sqrt{4 - 3x^{3}}\;dx$   
+<strong>(b)</strong> $\displaystyle\int \sec^{2}x\;e^{\tan x}\,dx$</p></div>
+  <details class="sol"><summary>Show: (a)</summary>
+<p><strong>(a)</strong> $\displaystyle u = 4 - 3x^{3}$, so $\displaystyle du = -9x^{2}dx$ and $\displaystyle x^{2}dx = -\frac{1}{9}du$:</p>
+<div class="dm">$$\int x^{2}\sqrt{4-3x^{3}}\;dx = -\frac{1}{9}\int u^{1/2}\,du$$</div>
+<div class="dm">$$= -\frac{1}{9}\cdot\frac{u^{3/2}}{3/2} + C = -\frac{2}{27}u^{3/2} + C$$</div>
+<div class="dm">$$= -\frac{2}{27}\left(4-3x^{3}\right)^{3/2} + C$$</div>
+  </details>
+  <details class="sol"><summary>Show: (b)</summary>
+<p><strong>(b)</strong> $\displaystyle u = \tan x$, so $\displaystyle du = \sec^{2}x\,dx$ &mdash; it is already
+there, with no constant to fix:</p>
+<div class="dm">$$\int \sec^{2}x\;e^{\tan x}\,dx = \int e^{u}\,du = e^{u} + C = e^{\tan x} + C$$</div>
+  </details>
+  <div class="key"><p><strong>The test for a good choice of $\displaystyle u$:</strong> after replacing, is
+every $\displaystyle x$ gone? ⚠ If one is left over, either $\displaystyle u$ was the wrong choice or the
+integral needs the next frame.</p></div>
+</section>
+<section class="beat" aria-label="My Turn: When the Inside Function Is $\ln x$" data-source-line="249">
+  <h2>My Turn: When the Inside Function Is $\ln x$</h2>
+  <div class="turn my"><span class="badge">My turn</span><p>Evaluate $\displaystyle\int \frac{\ln x}{x}\,dx$.</p></div>
+<p>The inside function is $\displaystyle \ln x$, and its derivative $\displaystyle \frac{1}{x}$ is sitting
+right there as the other factor.</p>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">the derivative of the inside function is already sitting there</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle \int \frac{\ln x}{x}\,dx = \int \ln x \cdot \frac{1}{x}\,dx$</span><span class="ch-y">write it as a product, so the $\displaystyle \frac{1}{x}\,dx$ is visible</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \int u\,du$</span><span class="ch-y">$\displaystyle u = \ln x$, and $\displaystyle du = \frac{1}{x}dx$ is exactly the other factor</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{u^{2}}{2} + C$</span><span class="ch-y">power rule in $\displaystyle u$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{\left(\ln x\right)^{2}}{2} + C$</span><span class="ch-y">substitute back &mdash; the answer must be a function of $\displaystyle x$</span></div>
+    <button type="button" class="more" aria-label="Next step of the derivative of the inside function is already sitting there">&#9654;</button>
+  </div>
+  <div class="key"><p>⚠ $\displaystyle \frac{1}{x}$ is the giveaway. Whenever $\displaystyle \ln x$ appears
+in an integrand and a lone $\displaystyle \frac{1}{x}$ appears beside it, $\displaystyle u = \ln x$ will
+work &mdash; because $\displaystyle \frac{1}{x}$ <em>is</em> the derivative of $\displaystyle \ln x$.</p></div>
+</section>
+<section class="beat" aria-label="Your Turn: The Inside Function Is a Logarithm" data-source-line="274">
+  <h2>Your Turn: The Inside Function Is a Logarithm</h2>
+<p>These look harder and are not. The inside function is just somewhere students
+do not look.</p>
+  <div class="turn your"><span class="badge">Your turn</span><p>Evaluate each.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> $\displaystyle\int \frac{\left(\ln x\right)^{2}}{x}\,dx$   
+<strong>(b)</strong> $\displaystyle\int \frac{1}{x\ln x}\,dx$</p></div>
+  <details class="sol"><summary>Show: (a)</summary>
+<p><strong>(a)</strong> $\displaystyle u = \ln x$, so $\displaystyle du = \dfrac{1}{x}dx$ &mdash; and
+$\displaystyle \dfrac{1}{x}dx$ is exactly what is left over:</p>
+<div class="dm">$$\int \frac{\left(\ln x\right)^{2}}{x}\,dx = \int u^{2}\,du = \frac{u^{3}}{3} + C = \frac{\left(\ln x\right)^{3}}{3} + C$$</div>
+  </details>
+  <details class="sol"><summary>Show: (b)</summary>
+<p><strong>(b)</strong> Same $\displaystyle u = \ln x$. Write the integrand as
+$\displaystyle \dfrac{1}{\ln x}\cdot\dfrac{1}{x}$ first, so the $\displaystyle \frac{1}{x}dx$ is visible:</p>
+<div class="dm">$$\int \frac{1}{x\ln x}\,dx = \int \frac{1}{u}\,du = \ln|u| + C = \ln\left|\ln x\right| + C$$</div>
+  </details>
+  <div class="key"><p>⚠ <strong>$\displaystyle \frac{1}{x}$ is the giveaway.</strong> Whenever $\displaystyle \ln x$ appears
+anywhere in an integrand and a lone $\displaystyle \frac{1}{x}$ appears beside it, $\displaystyle u = \ln x$
+will work &mdash; because $\displaystyle \frac{1}{x}$ <em>is</em> the derivative of $\displaystyle \ln x$. The
+same is true for $\displaystyle \arcsin x$ and $\displaystyle \frac{1}{\sqrt{1-x^{2}}}$, which the homework
+also asks.</p></div>
+</section>
+<section class="beat" aria-label="My Turn: Type III --- Reuse $u$ to Rewrite" data-source-line="304">
+  <h2>My Turn: Type III --- Reuse $u$ to Rewrite</h2>
+  <div class="turn my"><span class="badge">My turn</span><p>Evaluate $\displaystyle\int x\sqrt{x-4}\,dx$.</p></div>
+<p>Let $\displaystyle u = x-4$. Then $\displaystyle du = dx$, which is as clean as it gets &mdash; and the $\displaystyle x$ in
+front is not $\displaystyle du$ and will not go away on its own.</p>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">solve the substitution backwards so the leftover factor has a form too</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle u = x - 4$</span><span class="ch-y">the inside function, chosen because it sits under the radical</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle x = u + 4$</span><span class="ch-y">solve for $\displaystyle x$: this is the move that defines Type III</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle \int x\sqrt{x-4}\,dx = \int (u+4)\sqrt{u}\,du$</span><span class="ch-y">every $\displaystyle x$ in the integrand now has a $\displaystyle u$ form, so replace them</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \int \left(u^{3/2} + 4u^{1/2}\right)du$</span><span class="ch-y">distribute $\displaystyle \sqrt{u}$ &mdash; the §5.4 move, still needed</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{2}{5}u^{5/2} + \frac{8}{3}u^{3/2} + C$</span><span class="ch-y">power rule on each term</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{2}{5}(x-4)^{5/2} + \frac{8}{3}(x-4)^{3/2} + C$</span><span class="ch-y">substitute back</span></div>
+    <button type="button" class="more" aria-label="Next step of solve the substitution backwards so the leftover factor has a form too">&#9654;</button>
+  </div>
+  <div class="key"><p>⚠ <strong>A leftover $\displaystyle x$ does not mean the substitution failed.</strong> It
+means there is one more thing to replace. The rule is <strong>no $\displaystyle x$ may
+survive</strong> &mdash; not “the derivative must already be there”. Those are different
+tests, and Type III passes the first without the second.</p></div>
+</section>
+<section class="beat" aria-label="Your Turn: Type III --- Your Own" data-source-line="334">
+  <h2>Your Turn: Type III --- Your Own</h2>
+  <div class="turn your"><span class="badge">Your turn</span><p>Evaluate $\displaystyle\int \frac{x}{\sqrt{x-1}}\,dx$.
+<span style="display:block;height:0.2em"></span>
+Hint: $\displaystyle u = x-1$ handles the root, but it leaves an $\displaystyle x$ behind. That $\displaystyle x$ is
+not a constant, so it cannot come outside &mdash; solve for it instead.</p></div>
+  <details class="sol"><summary>Show: u = x-1 gives du = dx&hellip;</summary>
+<p>$\displaystyle u = x-1$ gives $\displaystyle du = dx$, and solving the same equation for $\displaystyle x$ gives
+$\displaystyle x = u+1$. Replace <strong>both</strong>:</p>
+<div class="dm">$$\int \frac{x}{\sqrt{x-1}}\,dx = \int \frac{u+1}{\sqrt{u}}\,du$$</div>
+<p>Now split the fraction so each piece is a power of $\displaystyle u$:</p>
+<div class="dm">$$= \int \left(u^{1/2} + u^{-1/2}\right)du$$</div>
+<div class="dm">$$= \frac{2}{3}u^{3/2} + 2u^{1/2} + C$$</div>
+<div class="dm">$$= \frac{2}{3}\left(x-1\right)^{3/2} + 2\left(x-1\right)^{1/2} + C$$</div>
+  </details>
+  <div class="key"><p>⚠ <strong>This is the move that defines Type III.</strong> In Type II
+what was missing was a <em>number</em>, so it came outside. Here what is left
+over is an $\displaystyle x$, and an $\displaystyle x$ may never come outside &mdash; so you go back to
+$\displaystyle u = x-1$, solve it for $\displaystyle x$, and substitute that too.</p></div>
+</section>
+<section class="beat" aria-label="Your Turn: Rewrite, Then Substitute" data-source-line="369">
+  <h2>Your Turn: Rewrite, Then Substitute</h2>
+<p>Some integrands are substitutions only after a §5.4-style rewrite.</p>
+  <div class="turn your"><span class="badge">Your turn</span><p>Evaluate $\displaystyle\int \cot x\,dx$.
+<span style="display:block;height:0.2em"></span>
+Hint: nothing in the table is $\displaystyle \cot x$. Write it in terms of $\displaystyle \sin$ and
+$\displaystyle \cos$ first and look again.</p></div>
+  <details class="sol"><summary>Show: x = x x , and now&hellip;</summary>
+<p>$\displaystyle \cot x = \dfrac{\cos x}{\sin x}$, and now the inside function is
+visible: $\displaystyle u = \sin x$ gives $\displaystyle du = \cos x\,dx$, which is the numerator.</p>
+<div class="dm">$$\int \cot x\,dx = \int \frac{\cos x}{\sin x}\,dx = \int \frac{1}{u}\,du$$</div>
+<div class="dm">$$= \ln|u| + C = \ln\left|\sin x\right| + C$$</div>
+  </details>
+  <div class="key"><p>⚠ <strong>Two sections stacked.</strong> §5.4 said rewrite before you
+integrate; §5.5 says look for an inside function. Here you need both, in that
+order, and neither alone is enough.</p></div>
+</section>
+<section class="beat" aria-label="The Limits Live in $x$, and $u$ Is Not $x$" data-source-line="394">
+  <h2>The Limits Live in $x$, and $u$ Is Not $x$</h2>
+<p>Substitution in a <strong>definite</strong> integral has one extra thing to get right,
+and it is the thing that goes wrong.</p>
+<div class="dm">$$\int_{0}^{2} x\,e^{x^{2}}dx \qquad\text{with}\qquad u = x^{2}$$</div>
+  <div class="key"><p>⚠ <strong>Those limits $\displaystyle 0$ and $\displaystyle 2$ are values of $\displaystyle x$.</strong> Once the
+integrand is written in $\displaystyle u$ they describe nothing &mdash; $\displaystyle u$ does not run from
+$\displaystyle 0$ to $\displaystyle 2$.
+<span style="display:block;height:0.2em"></span>
+This line is <strong>WRONG</strong>, and it is the single most common error in the
+section:</p>
+<div class="dm">$$\int_{0}^{2} x\,e^{x^{2}}dx \;=\; \frac{1}{2}\int_{0}^{2} e^{u}\,du \qquad \text{(incorrect)}$$</div>
+<p>⚠ It is wrong even though every symbol in it is one you were allowed to
+write, and it returns a perfectly ordinary number. Nothing warns you.</p></div>
+  <div class="key"><p><strong>The test:</strong> once the $\displaystyle dx$ becomes $\displaystyle du$, <strong>the limits
+must change with it</strong> &mdash; or not be there at all. An integral sign whose
+variable is $\displaystyle u$ and whose limits are $\displaystyle x$-values is a sentence in two
+languages.</p></div>
+<p>There are two honest ways out, and you should know both:</p>
+<ul><li><strong>Change the limits.</strong> $\displaystyle u = x^{2}$, so $\displaystyle x=0$ gives $\displaystyle u=0$ and
+      $\displaystyle x=2$ gives $\displaystyle u=4$. Integrate in $\displaystyle u$ from $\displaystyle 0$ to $\displaystyle 4$ and never return
+      to $\displaystyle x$.</li><li><strong>Keep the limits in $\displaystyle x$.</strong> Do the indefinite integral, substitute
+      back to a function of $\displaystyle x$, and only then evaluate at $\displaystyle 2$ and $\displaystyle 0$.</li></ul>
+</section>
+<section class="beat" aria-label="My Turn: Changing the Limits" data-source-line="433">
+  <h2>My Turn: Changing the Limits</h2>
+  <div class="turn my"><span class="badge">My turn</span><p>Evaluate $\displaystyle\int_{0}^{2} x\,e^{x^{2}}\,dx$.</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">substitute, and move the limits with it</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle u = x^{2}$</span><span class="ch-y">the inside function, sitting in the exponent</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle du = 2x\,dx$</span><span class="ch-y">differentiate it, so $\displaystyle x\,dx = \frac{1}{2}\,du$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle x = 0 \Rightarrow u = 0, \quad x = 2 \Rightarrow u = 4$</span><span class="ch-y">push each limit through $\displaystyle u = x^{2}$ &mdash; this is the step that gets skipped</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle \int_{0}^{2} x e^{x^{2}}dx = \frac{1}{2}\int_{0}^{4} e^{u}\,du$</span><span class="ch-y">replace every $\displaystyle x$ by its $\displaystyle u$ form, limits included</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{1}{2}\left[e^{u}\right]_{0}^{4}$</span><span class="ch-y">a table row in $\displaystyle u$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{1}{2}\left(e^{4} - 1\right)$</span><span class="ch-y">evaluate the top end minus the bottom end</span></div>
+    <button type="button" class="more" aria-label="Next step of substitute, and move the limits with it">&#9654;</button>
+  </div>
+  <div class="key"><p>⚠ <strong>No substituting back.</strong> Once the limits are in $\displaystyle u$, the
+integral is a complete, self-contained problem in $\displaystyle u$ and the answer is a
+number. Returning to $\displaystyle x$ at the end is not wrong, just wasted work &mdash; but
+doing <em>neither</em> is wrong.</p></div>
+</section>
+<section class="beat" aria-label="Your Turn: Both Ways, Same Answer" data-source-line="458">
+  <h2>Your Turn: Both Ways, Same Answer</h2>
+  <div class="turn your"><span class="badge">Your turn</span><p>Evaluate $\displaystyle\int_{0}^{1} \left(2x+1\right)^{3}dx$
+<strong>twice</strong> &mdash; once by changing the limits, once by substituting back
+and keeping them. Check the two answers agree.</p></div>
+  <details class="sol"><summary>Show: Changing the limits</summary>
+<p><strong>Changing the limits.</strong> $\displaystyle u = 2x+1$, $\displaystyle du = 2\,dx$; $\displaystyle x=0$ gives
+$\displaystyle u=1$ and $\displaystyle x=1$ gives $\displaystyle u=3$:</p>
+<div class="dm">$$\int_{0}^{1}(2x+1)^{3}dx = \frac{1}{2}\int_{1}^{3} u^{3}\,du = \frac{1}{2}\left[\frac{u^{4}}{4}\right]_{1}^{3}$$</div>
+<div class="dm">$$= \frac{1}{8}\left(81 - 1\right) = 10$$</div>
+  </details>
+  <details class="sol"><summary>Show: Keeping them</summary>
+<p><strong>Keeping them.</strong> The indefinite integral is
+$\displaystyle \dfrac{(2x+1)^{4}}{8} + C$, so</p>
+<div class="dm">$$\int_{0}^{1}(2x+1)^{3}dx = \left[\frac{(2x+1)^{4}}{8}\right]_{0}^{1} = \frac{81}{8} - \frac{1}{8} = 10$$</div>
+  </details>
+  <div class="key"><p><strong>Same number, and they have to be.</strong> ⚠ The wrong method &mdash;
+changing the variable but <em>not</em> the limits &mdash; gives
+$\displaystyle \frac{1}{2}\left[\frac{u^4}{4}\right]_0^1 = \frac{1}{8}$, which is not
+$\displaystyle 10$ and does not announce itself as wrong.</p></div>
+</section>
+<section class="beat" aria-label="Your Turn: Symmetry Does the Work For You" data-source-line="485">
+  <h2>Your Turn: Symmetry Does the Work For You</h2>
+  <div class="turn your"><span class="badge">Your turn</span><p>Both integrals run over an interval centered at $\displaystyle 0$. Sketch each
+integrand first, then evaluate &mdash; one of them needs no computation at all.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> $\displaystyle\int_{-2}^{2} x^{3}\,dx$   
+<strong>(b)</strong> $\displaystyle\int_{-2}^{2} x^{2}\,dx$</p></div>
+  <details class="sol"><summary>Show: (a)</summary>
+<p><strong>(a)</strong> $\displaystyle x^{3}$ is <strong>odd</strong>: the region left of the axis is the
+mirror image of the region right of it, below the axis instead of above. The
+two signed areas cancel exactly.</p>
+<div class="dm">$$\int_{-2}^{2} x^{3}\,dx = 0$$</div>
+  </details>
+  <details class="sol"><summary>Show: (b)</summary>
+<p><strong>(b)</strong> $\displaystyle x^{2}$ is <strong>even</strong>: the two halves are identical, so
+compute one and double it.</p>
+<div class="dm">$$\int_{-2}^{2} x^{2}\,dx = 2\int_{0}^{2} x^{2}\,dx = 2\cdot\frac{8}{3} = \frac{16}{3}$$</div>
+  </details>
+  <div class="key"><p>⚠ <strong>Check the interval before you use this.</strong> Both facts need
+limits of the form $\displaystyle -a$ to $\displaystyle a$. On $\displaystyle [-1,3]$ neither applies, and “it's odd so
+it's zero” is then simply false.</p></div>
+</section>
+<section class="beat" aria-label="Your Turn: Which Tool?" data-source-line="513">
+  <h2>Your Turn: Which Tool?</h2>
+<p>Substitution is now one option among several, and choosing is its own skill.</p>
+  <div class="turn your"><span class="badge">Your turn</span><p>For each, say <strong>only</strong> which approach you would use &mdash; table
+row, rewrite first, or substitution &mdash; and why. Do not evaluate them.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> $\displaystyle\int \left(3x^{2} - \frac{2}{x}\right)dx$   
+<strong>(b)</strong> $\displaystyle\int \frac{\sin x}{1 + \cos^{2}x}\,dx$
+<span style="display:block;height:0.2em"></span>
+<strong>(c)</strong> $\displaystyle\int \frac{x^{2}+1}{x}\,dx$   
+<strong>(d)</strong> $\displaystyle\int \sin x\;e^{\cos x}\,dx$</p></div>
+  <details class="sol"><summary>Show: (a)</summary>
+<p><strong>(a)</strong> Table, term by term &mdash; it is already a sum.
+<span style="display:block;height:0.2em"></span>
+<strong>(b)</strong> Substitution, $\displaystyle u = \cos x$: the $\displaystyle \sin x$ on top is $\displaystyle -du$, and the
+answer involves $\displaystyle \arctan$.</p>
+  </details>
+  <details class="sol"><summary>Show: (c)</summary>
+<p><strong>(c)</strong> Rewrite first &mdash; split the quotient into
+$\displaystyle x + \frac{1}{x}$, then the table. No substitution needed.
+<span style="display:block;height:0.2em"></span>
+<strong>(d)</strong> Substitution, $\displaystyle u = \cos x$ again: $\displaystyle \sin x\,dx = -du$.</p>
+  </details>
+  <div class="key"><p>⚠ <strong>The question to ask first is still “is it already a
+sum?”</strong> Only when the answer is no does substitution come up &mdash; and then the
+question is “is there an inside function whose derivative is also here?”</p></div>
+</section>
+<section class="beat" aria-label="What You Should Be Able to Do" data-source-line="547">
+  <h2>What You Should Be Able to Do</h2>
+<ul><li>Recognize the shape substitution handles: an <strong>inside function</strong>
+      and <strong>its derivative</strong> in the same integrand.</li><li>Carry out the bookkeeping &mdash; choose $\displaystyle u$, compute $\displaystyle du$, replace
+      everything &mdash; and ⚠ check that <strong>no $\displaystyle x$ survives</strong>.</li><li>Handle a <strong>stray $\displaystyle x$</strong> by solving $\displaystyle u = g(x)$ for $\displaystyle x$ and
+      substituting that too.</li><li>Rewrite first when the inside function is hidden, as with $\displaystyle \cot x$.</li><li>⚠ In a <strong>definite</strong> integral, either <strong>change the limits</strong> to
+      $\displaystyle u$ values or substitute back before evaluating &mdash; never evaluate
+      $\displaystyle x$ limits against a $\displaystyle u$ integrand.</li><li>Use <strong>odd</strong> and <strong>even</strong> symmetry on an interval centered at
+      zero, after checking that it is.</li></ul>
+</section>
+</main>
+<p class="hint">18 sections &middot; solutions open on click</p>
+<dialog class="lb" aria-label="Enlarged figure">
+  <button class="close" aria-label="Close">&times;</button><img alt="Enlarged figure">
+</dialog>
+<script>
+// Editor scroll-sync. Same protocol the filled/blank builds use, so the editor
+// side needs no new message types: we post htmlSectionChanged as the reader
+// scrolls, and honour goToSection when the cursor moves in the tex.
+(function(){
+  if(!window.parent || window.parent===window) return;
+  var secs=document.querySelectorAll('main > section[data-source-line]');
+  if(!secs.length) return;
+  var cur=null, t=null;
+  function report(){
+    // the section covering 30% down the viewport -- the one being read, not
+    // the one clipped at the top edge
+    var mark=window.innerHeight*0.3, best=null;
+    for(var i=0;i<secs.length;i++){
+      var r=secs[i].getBoundingClientRect();
+      if(r.top<=mark && r.bottom>0) best=secs[i];
+    }
+    if(!best) return;
+    var line=parseInt(best.dataset.sourceLine,10);
+    if(!isNaN(line) && line!==cur){
+      cur=line;
+      window.parent.postMessage({type:'htmlSectionChanged',sourceLine:line},'*');
+    }
+  }
+  addEventListener('scroll',function(){clearTimeout(t);t=setTimeout(report,80);},
+                   {passive:true});
+  addEventListener('message',function(e){
+    if(!e.data || e.data.type!=='goToSection' || e.data.sourceLine==null) return;
+    // nearest section at or before the cursor: a cursor inside a frame should
+    // scroll to that frame, not fail to match its exact opening line
+    var best=null;
+    for(var i=0;i<secs.length;i++){
+      if(parseInt(secs[i].dataset.sourceLine,10)<=e.data.sourceLine) best=secs[i];
+    }
+    if(best){ cur=parseInt(best.dataset.sourceLine,10);
+              best.scrollIntoView({behavior:'smooth',block:'start'}); }
+  });
+})();
+// ── Advancing the page ────────────────────────────────────────────────────
+// One action, whether it arrives from a block's own arrow or from a key. A
+// presentation remote is just a USB keyboard sending Right/PageDown, so making
+// the page respond to those keys is all a clicker needs -- no pairing, no app.
+//
+// The order is document order within the section you are looking at: chain
+// rows, step lines and closed reveals alike. When a section has nothing left
+// hidden, the next press moves to the next section. That is the slide feel,
+// on a scrolling page.
+(function(){
+  function units(sec){
+    return [].slice.call(sec.querySelectorAll('.rv, .stp, details.sol'));
+  }
+  function covered(u){
+    return u.tagName === 'DETAILS' ? !u.open : u.hidden;
+  }
+  function uncover(u, yes){
+    if(u.tagName === 'DETAILS'){ u.open = yes; } else { u.hidden = !yes; }
+    pair(u, yes);
+  }
+  // Anything marked .pair in the same chain row rides with it.
+  function pair(u, yes){
+    var row = u.closest ? u.closest('.ch-row') : null;
+    if(!row) return;
+    [].forEach.call(row.querySelectorAll('.pair'), function(p){ p.hidden = !yes; });
+  }
+  function tidy(sec){
+    // a block's arrow retires once that block has nothing left to give
+    [].forEach.call(sec.querySelectorAll('.steps, .chain'), function(box){
+      var b = box.querySelector('button.more');
+      if(b) b.hidden = !box.querySelector('.rv[hidden], .stp[hidden]');
+    });
+  }
+  function sections(){
+    return [].slice.call(document.querySelectorAll('main > section.beat'));
+  }
+  function here(){
+    var mark = window.innerHeight * 0.3, best = null;
+    sections().forEach(function(s){
+      var r = s.getBoundingClientRect();
+      if(r.top <= mark && r.bottom > 0) best = s;
+    });
+    return best || sections()[0];
+  }
+  function go(sec, d){
+    var all = sections(), i = all.indexOf(sec) + d;
+    if(i >= 0 && i < all.length) all[i].scrollIntoView({behavior:'smooth', block:'start'});
+  }
+  window.__advance = function(d){
+    var sec = here();
+    if(!sec) return;
+    var us = units(sec);
+    if(d > 0){
+      for(var i = 0; i < us.length; i++){
+        if(covered(us[i])){
+          uncover(us[i], true); tidy(sec);
+          us[i].scrollIntoView({block:'nearest'});
+          return;
+        }
+      }
+      go(sec, 1);
+    } else {
+      for(var j = us.length - 1; j >= 0; j--){
+        if(!covered(us[j])){ uncover(us[j], false); tidy(sec); return; }
+      }
+      go(sec, -1);
+    }
+  };
+  var FWD = {ArrowRight:1, ArrowDown:1, PageDown:1, ' ':1, Enter:1, Spacebar:1};
+  var BACK = {ArrowLeft:1, ArrowUp:1, PageUp:1, Backspace:1};
+  document.addEventListener('keydown', function(e){
+    if(e.metaKey || e.ctrlKey || e.altKey) return;
+    // let a focused control have its own keys
+    var t = e.target;
+    if(t && t.closest && t.closest('button, a, summary, input, textarea, dialog')) return;
+    if(FWD[e.key]){ e.preventDefault(); window.__advance(1); }
+    else if(BACK[e.key]){ e.preventDefault(); window.__advance(-1); }
+  });
+
+  // Reveal-all. Drives the same uncover() every other control uses, so a page
+  // opened this way ends in exactly the state stepping through would leave it.
+  var ra = document.querySelector('.revealall');
+  if(ra) ra.addEventListener('click', function(){
+    var on = ra.getAttribute('aria-pressed') === 'true';
+    [].forEach.call(sections(), function(sec){
+      units(sec).forEach(function(u){ uncover(u, !on); });
+      tidy(sec);
+    });
+    ra.setAttribute('aria-pressed', on ? 'false' : 'true');
+    ra.textContent = on ? 'Reveal all answers' : 'Hide all answers';
+  });
+})();
+
+// One button per derivation: each press uncovers the next line.
+(function(){
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('.steps > button.more, .chain > button.more, details.sol > button.more');
+    if(!b) return;
+    var box=b.parentElement;
+    // .rv marks a revealable unit: a whole step block, a chain row, or the
+    // right-hand side of the chain's first row. One selector covers all three.
+    var next=box.querySelector('.rv[hidden], .stp[hidden]');
+    if(next){
+      next.hidden=false;
+      // its citation, if it has one, arrives on the same press
+      var row=next.closest?next.closest('.ch-row'):null;
+      if(row) [].forEach.call(row.querySelectorAll('.pair'),
+                              function(p){ p.hidden=false; });
+    }
+    if(!box.querySelector('.rv[hidden], .stp[hidden]')) b.hidden=true;
+  });
+})();
+(function(){
+  var dlg=document.querySelector('dialog.lb'), img=dlg.querySelector('img');
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('button.zoom');
+    if(b){ img.src=b.dataset.src;
+           img.alt=b.querySelector('img').alt;   // carry the real alt text over
+           dlg.showModal(); return; }
+    if(e.target.closest('dialog.lb .close') || e.target===dlg) dlg.close();
+  });
+  dlg.addEventListener('close',function(){ img.removeAttribute('src'); });
+})();
+</script>
+</body></html>
