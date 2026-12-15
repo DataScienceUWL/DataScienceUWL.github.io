@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title> &mdash;  </title>
+<script>window.MathJax={tex:{inlineMath:[['$','$'],['\\(','\\)']],
+  displayMath:[['$$','$$'],['\\[','\\]']]},options:{enableMenu:false},
+  loader:{load:['[tex]/ams','a11y/assistive-mml']}};</script>
+<script id="MathJax-script" async
+  src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+<style>
+:root{--ink:#0D1B2A;--slate:#415A77;--amber:#E0A800;--bg:#FDFBF7;--rule:#dcd8d0;
+  /* Line length, in characters, so it holds at every font size. 46ch was at the
+     narrow end of the readable 45-75 band and left half the width empty. This
+     is the AT-HOME value; the projected build overrides it below, because there
+     the scarce thing is screen area, not eye travel -- the font is already
+     ~30px on a 1920 screen, so a longer line is still easy to scan and buys
+     fewer scroll steps. */
+  --measure:68ch}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);
+  /* Projected on a 1920 screen this lands near 30px, which is legible from the
+     back of the room; on a laptop later it falls back to comfortable reading. */
+  font:clamp(17px,1.55vw,30px)/1.6 Georgia,'Times New Roman',serif}
+/* Projected: one beat per screen, and scroll-snap so it cannot land halfway and
+   expose the next thing. Read later: it is just a long page. */
+:root{--measure:88ch}
+main{scroll-snap-type:y proximity}
+.beat{scroll-snap-align:start;min-height:100vh}
+.beat{padding:2.4rem 6vw 3rem;
+  border-bottom:1px solid var(--rule);display:flex;flex-direction:column;justify-content:center}
+h1{font-size:1.9rem;margin:0 0 .3rem}
+h2{font-size:1.6rem;line-height:1.25;margin:0 0 1.4rem;color:var(--ink)}
+h2.cont{color:var(--slate);font-size:1.3rem}
+p{margin:0 0 .9rem;max-width:var(--measure)}
+ul{max-width:var(--measure)}
+.turn{border-left:6px solid var(--amber);padding:.9rem 1.2rem;margin:1.2rem 0;background:#fffdf5}
+.turn.my{border-left-color:var(--slate);background:#f6f8fb}
+.badge{display:inline-block;font:600 .72rem/1 system-ui,sans-serif;letter-spacing:.09em;
+  text-transform:uppercase;background:var(--amber);color:#3a2c00;padding:.32rem .6rem;
+  border-radius:3px;margin-bottom:.7rem}
+.turn.my .badge{background:var(--slate);color:#fff}
+.turn .work{font-size:.85rem;color:var(--slate);font-style:italic;margin:.6rem 0 0}
+.key{border-left:6px solid var(--ink);background:#f2f3f5;padding:.9rem 1.2rem;margin:1.2rem 0}
+.sol.shown{margin:1.1rem 0;border-left:5px solid var(--slate);background:#fff;
+  padding:.7rem 1.1rem;border-radius:0 5px 5px 0}
+.sol-label{display:block;font:600 .78rem/1 system-ui,sans-serif;letter-spacing:.05em;
+  text-transform:uppercase;color:var(--slate);margin-bottom:.5rem}
+details.sol{margin:1.1rem 0;border:1px solid var(--rule);border-radius:5px;background:#fff}
+details.sol summary{cursor:pointer;padding:.75rem 1.1rem;font:600 .95rem system-ui,sans-serif;
+  color:var(--slate)}
+details.sol[open] summary{border-bottom:1px solid var(--rule)}
+details.sol > :not(summary){padding:0 1.1rem}
+details.sol > p:last-child{padding-bottom:.9rem}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:2rem;
+  max-width:min(100%, calc(var(--measure) * 1.25))}
+@media(max-width:800px){.cols{grid-template-columns:1fr}}
+table{border-collapse:collapse;margin:.6rem 0}
+table caption{caption-side:top;text-align:left;font-size:.8rem;color:var(--slate);padding-bottom:.3rem}
+th,td{border-bottom:1px solid var(--rule);padding:.3rem .9rem .3rem 0;text-align:left}
+th{border-bottom:2px solid var(--ink)}
+.boxed{margin:1.1rem 0;padding:.8rem 1.1rem;border-radius:5px;background:#fff;
+  border:1px solid var(--rule)}
+.boxed.dfn{border-left:5px solid var(--ink)}
+.boxed.thm{border-left:5px solid var(--amber)}
+.boxed.ex{border-left:5px solid var(--slate)}
+.badge.dfn{background:var(--ink);color:#fff}
+.badge.thm{background:var(--amber);color:#3a2c00}
+.ex{margin:1rem 0}
+.workspace{min-height:5.5rem;border-bottom:1px dashed var(--rule);margin:.8rem 0 1.4rem}
+.badge.ex{background:var(--ink);color:#fff}
+.grid-item{margin:0}
+/* A figure is not prose. --measure is a READING measure -- how far the eye
+   travels across a line of text -- and has no business capping a diagram: on a
+   1920 projector it left roughly 370px empty beside every wide plot. So a
+   figure takes the full beat width and centres, and scale=N is now read as a
+   fraction of THAT, still centred, not of the reading measure. An img keeps
+   max-width (not width), so a small figure centres at its natural size instead
+   of being upscaled into blur.
+
+   No height cap: a beat is allowed to be taller than the screen. This is a
+   scrolling document, not a slide -- min-height:100vh is a floor. The
+   "over-tall slide scrolls its title away" rule belongs to the retired reveal
+   decks, which is why deck_check only geometry-checks when _slides.html
+   exists. */
+figure{margin:1.2rem auto;max-width:100%}
+figure img{max-width:100%;height:auto;display:block;margin:0 auto}
+button.zoom{padding:0;border:1px solid var(--rule);background:none;cursor:zoom-in;
+  border-radius:3px;display:block;max-width:100%}
+button.zoom:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+dialog.lb{border:none;padding:0;max-width:96vw;max-height:96vh;background:transparent}
+dialog.lb::backdrop{background:rgba(13,27,42,.88)}
+dialog.lb img{max-width:96vw;max-height:88vh;object-fit:contain;background:#fff}
+dialog.lb .close{position:absolute;top:.5rem;right:.75rem;font:1.6rem/1 system-ui,sans-serif;
+  background:#fff;border:1px solid var(--rule);border-radius:4px;cursor:pointer;padding:.1em .45em}
+figcaption{font-size:.85rem;color:var(--slate);margin-top:.4rem;text-align:center}
+header.top{padding:2rem 8vw 1rem;border-bottom:2px solid var(--ink)}
+header.top p{color:var(--slate);margin:.2rem 0 0}
+.dm{margin:.9rem 0;text-align:center}
+/* A derivation advanced by one button. [hidden] needs !important because .stp
+   sets display, which would otherwise win over the UA's hidden rule. */
+/* An equation chain. display:table so the three columns agree across rows --
+   that is the whole point: the = signs must line up. */
+.chain{display:table;margin:1.1rem 0 .4rem;border-collapse:collapse;
+  /* .beat is a column flexbox, which stretches its children to full width --
+     a shrink-to-fit table then became 1408px and the LHS floated to the far
+     right. align-self keeps the table the width of its own contents. */
+  align-self:start}
+.daybreak{display:flex;align-items:center;gap:1rem;margin:2.2rem 0 1.6rem;
+  color:var(--slate);font:600 .8rem/1 system-ui,sans-serif;letter-spacing:.1em;
+  text-transform:uppercase}
+.daybreak::before,.daybreak::after{content:"";flex:1;height:1px;
+  background:var(--rule)}
+.practicelink{margin:1.4rem 0 0}
+.practicelink a{display:inline-block;border:1px solid var(--amber);
+  border-radius:4px;padding:.45rem .9rem;color:var(--ink);text-decoration:none;
+  font:600 .9rem/1 system-ui,sans-serif;background:#fffdf5}
+.practicelink a:hover{background:var(--amber);color:#3a2c00}
+.chain.gen .ch-y{max-width:44ch;padding-left:1.6rem}
+.gc-cap{display:block;margin:0 0 .35rem;font:600 .82rem/1.3 system-ui,sans-serif;
+  letter-spacing:.02em;color:#5b6b7a;text-transform:uppercase}
+.ch-row{display:table-row}
+/* Row spacing. .12rem was fine while every row was one line tall, but a
+   chain whose rows are stacked fractions -- dividing inside a square root,
+   say -- ran them together with nothing to separate one step from the next.
+   These are table cells, so padding is the only lever; margin does nothing. */
+.ch-l,.ch-e,.ch-r,.ch-y{display:table-cell;vertical-align:middle;padding:.45rem 0}
+.ch-l{text-align:right}
+.ch-e{text-align:center;padding-left:.5rem;padding-right:.5rem}
+.ch-r{text-align:left}
+/* The reason column. Set back and lighter so the algebra still reads as the
+   line and the citation as an annotation on it, not a second equation. */
+.ch-y{text-align:left;padding-left:2.2rem;font-size:.82em;color:#5b6b7a;
+  font-style:italic;max-width:26ch}
+.chain [hidden]{display:none!important}
+@media print{.chain [hidden]{display:table-cell!important}
+  .chain .ch-row[hidden]{display:table-row!important}}
+.steps{margin:1.1rem 0}
+.steps .stp{display:block;margin:.2rem 0}
+.steps [hidden]{display:none!important}
+.chain button.more,
+.steps button.more,
+details.sol button.more{font:.8rem/1 system-ui,sans-serif;color:var(--amber);
+  background:none;border:1px solid var(--amber);border-radius:50%;
+  width:2rem;height:2rem;padding:0;cursor:pointer;margin-top:.5rem;
+  display:inline-flex;align-items:center;justify-content:center}
+.chain button.more:hover,
+.steps button.more:hover,
+details.sol button.more:hover{background:#fff8e2}
+.chain button.more:focus-visible,
+.steps button.more:focus-visible,
+details.sol button.more:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+@media print{.steps .stp{display:block!important}.steps button.more{display:none}}
+/* The in-page reveal. This used to be a text link to the twin page, and it was
+   missed constantly -- it looked like navigation, because it was. A filled
+   button that says what it does, in the first thing you see, is the fix. */
+/* --slate, not --blue: this palette has no --blue, and an undefined custom
+   property is not an error -- the background simply did not paint and the
+   button was white text on a cream page. Invisible, and working perfectly. */
+.revealall{font:600 1rem system-ui,sans-serif;cursor:pointer;
+  margin:.6rem 0 .2rem;padding:.55rem 1.1rem;border-radius:8px;
+  border:2px solid var(--slate);background:var(--slate);color:#fff}
+.revealall:hover{filter:brightness(1.12)}
+.revealall:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.revealall[aria-pressed="true"]{background:var(--bg);color:var(--slate)}
+@media print{.revealall{display:none}}
+.switch{margin:.35rem 0 0}
+.switch a{font:.9rem system-ui,sans-serif;color:var(--blue);text-decoration:none;
+  border-bottom:1px solid currentColor;padding-bottom:1px}
+.switch a:hover{border-bottom-width:2px}
+.switch a:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+@media print{.switch{display:none}}
+.hint{position:fixed;right:1rem;bottom:1rem;font:.72rem system-ui,sans-serif;color:var(--slate);
+  background:#fff;border:1px solid var(--rule);border-radius:4px;padding:.35rem .6rem;opacity:.75}
+@media print{.beat{min-height:auto;page-break-inside:avoid}.hint{display:none}
+  details.sol{break-inside:avoid}details.sol summary{display:none}}
+</style></head>
+<body>
+<header class="top">
+  <h1> &nbsp;</h1>
+  <p>  &mdash; </p>
+  <p class="switch"><button class="revealall" type="button" aria-pressed="false">Reveal all answers</button></p>
+</header>
+<main>
+<section class="beat" aria-label="Every $\frac{d}{dx}\int$ Problem Is $F(\text{top}) - F(\text{bottom})$" data-source-line="53">
+  <h2>Every $\frac{d}{dx}\int$ Problem Is $F(\text{top}) - F(\text{bottom})$</h2>
+<p>There is only <strong>one move</strong>, and you already know it. Part 2 says that if
+$\displaystyle F$ is any antiderivative of $\displaystyle f$, then</p>
+<div class="dm">$$\int_{a}^{b} f(t)\,dt = F(b) - F(a)$$</div>
+<p>That is true whatever sits in the limits &mdash; including an $\displaystyle x$. So write the
+integral that way <strong>first</strong>, and then differentiate what you get.</p>
+  <div class="turn my"><span class="badge">My turn</span><p>Let $\displaystyle f(t) = 3t^{2}$, so $\displaystyle F(t) = t^{3}$. Find
+$\displaystyle\frac{d}{dx}\int_{1}^{x} 3t^{2}\,dt$.</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">$\displaystyle F$ is known here, so every line can be checked</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle \frac{d}{dx}\int_{1}^{x} 3t^{2}\,dt = \frac{d}{dx}\Big[F(x) - F(1)\Big]$</span><span class="ch-y">Part 2: top minus bottom</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{d}{dx}\Big[x^{3} - 1^{3}\Big]$</span><span class="ch-y">$\displaystyle F(t) = t^{3}$, so $\displaystyle F(x) = x^{3}$ and $\displaystyle F(1) = 1$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{d}{dx}\Big[x^{3} - 1\Big]$</span><span class="ch-y">arithmetic</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = 3x^{2}$</span><span class="ch-y">Power Rule; the $\displaystyle -1$ is a constant and dies</span></div>
+    <button type="button" class="more" aria-label="Next step of $\displaystyle F$ is known here, so every line can be checked">&#9654;</button>
+  </div>
+  <div class="key"><p><strong>Look at what came back:</strong> $\displaystyle 3x^{2}$, which is $\displaystyle f(x)$ &mdash; the
+function that was inside the integral. ⚠ <strong>The bottom limit never
+mattered.</strong> $\displaystyle F(1)$ is a number, and the derivative of a number is $\displaystyle 0$. That is
+why only the top limit shows up in the answer.</p></div>
+</section>
+<section class="beat" aria-label="Now Put a Function in the Limits" data-source-line="84">
+  <h2>Now Put a Function in the Limits</h2>
+<p>Same $\displaystyle f(t) = 3t^{2}$, same $\displaystyle F(t) = t^{3}$. ⚠ Nothing new &mdash; write
+$\displaystyle F(\text{top}) - F(\text{bottom})$, then differentiate.</p>
+  <div class="turn your"><span class="badge">Your turn</span><p>Find each one.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> $\displaystyle\frac{d}{dx}\int_{1}^{x^{2}} 3t^{2}\,dt$   
+<strong>(b)</strong> $\displaystyle\frac{d}{dx}\int_{x}^{1} 3t^{2}\,dt$   
+<strong>(c)</strong> $\displaystyle\frac{d}{dx}\int_{x}^{x^{2}} 3t^{2}\,dt$</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">(a) the top is $\displaystyle x^{2}$, so $\displaystyle F$ is evaluated at $\displaystyle x^{2}$</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle \frac{d}{dx}\int_{1}^{x^{2}} 3t^{2}\,dt = \frac{d}{dx}\Big[F\!\left(x^{2}\right) - F(1)\Big]$</span><span class="ch-y">Part 2: top minus bottom</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{d}{dx}\Big[\left(x^{2}\right)^{3} - 1\Big]$</span><span class="ch-y">$\displaystyle F(t) = t^{3}$, so $\displaystyle F\!\left(x^{2}\right) = \left(x^{2}\right)^{3}$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{d}{dx}\Big[x^{6} - 1\Big]$</span><span class="ch-y">$\displaystyle \left(x^{2}\right)^{3} = x^{6}$ &mdash; multiply the exponents</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = 6x^{5}$</span><span class="ch-y">Power Rule</span></div>
+    <button type="button" class="more" aria-label="Next step of (a) the top is $\displaystyle x^{2}$, so $\displaystyle F$ is evaluated at $\displaystyle x^{2}$">&#9654;</button>
+  </div>
+  <details class="sol"><summary>Show: (b)</summary>
+<p><strong>(b)</strong> $\displaystyle\frac{d}{dx}\Big[F(1) - F(x)\Big] = \frac{d}{dx}\Big[1 - x^{3}\Big] = -3x^{2}.$
+⚠ The minus sign <strong>appeared on its own</strong> &mdash; $\displaystyle x$ was on the bottom, so
+$\displaystyle F(x)$ got subtracted. There is no rule to remember here.
+<span style="display:block;height:0.2em"></span>
+<strong>(c)</strong> $\displaystyle\frac{d}{dx}\Big[F\!\left(x^{2}\right) - F(x)\Big] = \frac{d}{dx}\Big[x^{6} - x^{3}\Big] = 6x^{5} - 3x^{2}.$
+Both limits move, so both contribute.</p>
+  </details>
+  <div class="key"><p><strong>One line covers all three.</strong> Writing
+$\displaystyle F(u(x)) - F(l(x))$ and differentiating with the Chain Rule gives</p>
+<div class="dm">$$\frac{d}{dx}\int_{l(x)}^{u(x)} f(t)\,dt = f\!\left(u(x)\right)u'(x) - f\!\left(l(x)\right)l'(x)$$</div>
+<p>⚠ But you do not have to memorize that. If you write $F(\text{top}) -
+F(\text{bottom})$ first, it builds itself &mdash; and the minus sign lands in the
+right place every time.</p></div>
+</section>
+<section class="beat" aria-label="When $F$ Has No Formula" data-source-line="125">
+  <h2>When $F$ Has No Formula</h2>
+<p>Everything so far was checkable because $\displaystyle 3t^{2}$ had an easy antiderivative.
+⚠ The method does not need one.</p>
+  <div class="key"><p>Let $\displaystyle f(t) = e^{t^{2}}$. Its antiderivative $\displaystyle F$ <strong>exists</strong> &mdash;
+every continuous function has one &mdash; but it cannot be written with any
+function you know. There is no formula for $\displaystyle F$. <span style="display:block;height:0.2em"></span> You still know the
+one fact that matters: $\displaystyle F' = f$, so
+$\displaystyle F'(\text{anything}) = e^{(\text{anything})^{2}}$.</p></div>
+  <div class="turn your"><span class="badge">Your turn</span><p>Find $\displaystyle\frac{d}{dx}\int_{x}^{x^{2}} e^{t^{2}}\,dt$.</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">same move, and $\displaystyle F$ is never written down</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle \frac{d}{dx}\int_{x}^{x^{2}} e^{t^{2}}\,dt = \frac{d}{dx}\Big[F\!\left(x^{2}\right) - F(x)\Big]$</span><span class="ch-y">Part 2: top minus bottom</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = F'\!\left(x^{2}\right)\cdot 2x - F'(x)\cdot 1$</span><span class="ch-y">Chain Rule on each piece</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = f\!\left(x^{2}\right)\cdot 2x - f(x)$</span><span class="ch-y">$\displaystyle F' = f$ &mdash; this is the only thing we know about $\displaystyle F$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = 2x\,e^{\left(x^{2}\right)^{2}} - e^{x^{2}}$</span><span class="ch-y">$\displaystyle f(t) = e^{t^{2}}$, evaluated at $\displaystyle x^{2}$ and at $\displaystyle x$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = 2x\,e^{x^{4}} - e^{x^{2}}$</span><span class="ch-y">$\displaystyle \left(x^{2}\right)^{2} = x^{4}$</span></div>
+    <button type="button" class="more" aria-label="Next step of same move, and $\displaystyle F$ is never written down">&#9654;</button>
+  </div>
+  <div class="key"><p>⚠ <strong>We never found $\displaystyle F$, and never needed to.</strong> The only fact
+used was $\displaystyle F' = f$. That is the whole content of Part 1 &mdash; it does not hand you
+the antiderivative, it promises one exists and tells you its derivative.</p></div>
+</section>
+<section class="beat" aria-label="Substitution: Three Integrals, One Decision" data-source-line="184">
+  <h2>Substitution: Three Integrals, One Decision</h2>
+<p>The first decision is not “what is $\displaystyle u$” &mdash; it is <strong>whether to
+substitute at all</strong>. One of these three is faster without it.</p>
+  <div class="turn your"><span class="badge">Your turn</span><p>For each, say whether substitution helps and name $\displaystyle u$. Then evaluate
+<strong>(b)</strong> all the way.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> $\displaystyle\int_{1}^{2}\frac{x^{2}+1}{x}\,dx$   
+<strong>(b)</strong> $\displaystyle\int_{0}^{\pi/3}\sec^{2}x\,\tan x\,dx$   
+<strong>(c)</strong> $\displaystyle\int \frac{e^{\sqrt{x}}}{\sqrt{x}}\,dx$</p></div>
+  <details class="sol"><summary>Show: (a) No substitution</summary>
+<p><strong>(a) No substitution.</strong> There is no inside function whose
+derivative is sitting there &mdash; divide first:
+$\displaystyle\int_{1}^{2}\frac{x^{2}+1}{x}\,dx
+= \int_{1}^{2}\left(x + \frac{1}{x}\right)dx
+= \left[\frac{x^{2}}{2} + \ln|x|\right]_{1}^{2}
+= \left(2 + \ln 2\right) - \left(\frac12 + 0\right) = \frac32 + \ln 2.$
+<span style="display:block;height:0.2em"></span>
+<strong>(c) Yes:</strong> $\displaystyle u = \sqrt{x}$, $\displaystyle du = \frac{1}{2\sqrt{x}}dx$, so
+$\displaystyle \frac{dx}{\sqrt{x}} = 2\,du$ and the integral is
+$\displaystyle \int 2e^{u}\,du = 2e^{\sqrt{x}} + C$.</p>
+  </details>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">(b) the limits are $\displaystyle x$-values &mdash; after the substitution they must be $\displaystyle u$-values</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle \int_{0}^{\pi/3}\sec^{2}x\,\tan x\,dx$</span><span class="ch-y">$\displaystyle u = \tan x$, so $\displaystyle du = \sec^{2}x\,dx$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \int_{\tan 0}^{\tan(\pi/3)} u\,du$</span><span class="ch-y">the limits travel with the variable</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \int_{0}^{\sqrt{3}} u\,du$</span><span class="ch-y">$\displaystyle \tan 0 = 0$ and $\displaystyle \tan\frac{\pi}{3} = \sqrt{3}$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \left[\frac{u^{2}}{2}\right]_{0}^{\sqrt{3}}$</span><span class="ch-y">Power Rule, $\displaystyle \int u\,du = \frac{u^{2}}{2}$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{3}{2} - 0 = \frac{3}{2}$</span><span class="ch-y">evaluate: top minus bottom</span></div>
+    <button type="button" class="more" aria-label="Next step of (b) the limits are $\displaystyle x$-values &mdash; after the substitution they must be $\displaystyle u$-values">&#9654;</button>
+  </div>
+  <div class="key"><p>⚠ <strong>Once the limits are $\displaystyle u$-values you never go back to $\displaystyle x$.</strong>
+The other route &mdash; antiderivative in $\displaystyle x$, original limits &mdash; is also right.
+What is <strong>wrong</strong> is $\displaystyle u$-limits against an $\displaystyle x$-antiderivative, or
+$\displaystyle x$-limits against a $\displaystyle u$-antiderivative.</p></div>
+</section>
+<section class="beat" aria-label="Related Rates: Name the Quantity Before You Differentiate" data-source-line="229">
+  <h2>Related Rates: Name the Quantity Before You Differentiate</h2>
+<p>A $\displaystyle 6$-foot person walks away from an $\displaystyle 18$-foot lamppost at $\displaystyle 4$ ft/sec.</p>
+  <div class="turn your"><span class="badge">Your turn</span><p>Let $\displaystyle x$ be the distance from the post to the person and $\displaystyle s$ the
+length of the shadow.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> How fast is the <strong>length of the shadow</strong> growing?   
+<strong>(b)</strong> How fast is the <strong>tip of the shadow</strong> moving?</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">similar triangles give the relation; differentiate it, then put the numbers in</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle \frac{18}{x+s} = \frac{6}{s}$</span><span class="ch-y">similar triangles: post over its base, person over theirs</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle 18s = 6x + 6s$</span><span class="ch-y">cross-multiply</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle 12s = 6x$</span><span class="ch-y">subtract $\displaystyle 6s$ from both sides</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle s = \frac{x}{2}$</span><span class="ch-y">divide by $\displaystyle 12$ &mdash; the relation, in one variable</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle \frac{ds}{dt} = \frac{1}{2}\cdot\frac{dx}{dt}$</span><span class="ch-y">differentiate both sides with respect to $\displaystyle t$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle \frac{ds}{dt} = \frac{1}{2}(4) = 2$</span><span class="ch-y">$\displaystyle \frac{dx}{dt} = 4$</span></div>
+    <button type="button" class="more" aria-label="Next step of similar triangles give the relation; differentiate it, then put the numbers in">&#9654;</button>
+  </div>
+  <details class="sol"><summary>Show: (a)</summary>
+<p><strong>(a)</strong> The shadow lengthens at $\displaystyle 2$ ft/sec.
+<span style="display:block;height:0.2em"></span>
+<strong>(b)</strong> The tip is at $\displaystyle x + s = x + \frac{x}{2} = \frac{3x}{2}$ from the
+post, so $\displaystyle \frac{d}{dt}\left(\frac{3x}{2}\right) = \frac{3}{2}(4) = 6$ ft/sec.
+⚠ Not the same number, and not the same question.</p>
+  </details>
+  <div class="key"><p>⚠ <strong>“The shadow” is two different quantities.</strong> Its
+<em>length</em> grows at $\displaystyle 2$ ft/sec; its <em>tip</em> moves at $\displaystyle 6$ ft/sec, because
+the tip also carries the walker's own $\displaystyle 4$ ft/sec. Deciding which one the
+sentence is asking for is most of the problem.</p></div>
+</section>
+<section class="beat" aria-label="Optimization: The Constraint Is What Makes It One Variable" data-source-line="267">
+  <h2>Optimization: The Constraint Is What Makes It One Variable</h2>
+  <div class="turn your"><span class="badge">Your turn</span><p>A rectangular pen is built against a barn, so only <strong>three</strong>
+sides need fencing. With $\displaystyle 60$ m of fence, what dimensions enclose the largest
+area &mdash; and how do you know it is a maximum, not a minimum?</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">two variables and one constraint; use the constraint to delete a variable</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle A = xy$</span><span class="ch-y">$\displaystyle x$ = each side perpendicular to the barn, $\displaystyle y$ = the side parallel</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle 2x + y = 60$</span><span class="ch-y">the constraint: three sides of fence</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle y = 60 - 2x$</span><span class="ch-y">solve the constraint for $\displaystyle y$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle A(x) = x(60 - 2x)$</span><span class="ch-y">substitute &mdash; now one variable</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle A(x) = 60x - 2x^{2}$</span><span class="ch-y">expand</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle A'(x) = 60 - 4x$</span><span class="ch-y">differentiate</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle 60 - 4x = 0$</span><span class="ch-y">critical number: set $\displaystyle A' = 0$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle x = 15$</span><span class="ch-y">divide by $\displaystyle 4$</span></div>
+    <button type="button" class="more" aria-label="Next step of two variables and one constraint; use the constraint to delete a variable">&#9654;</button>
+  </div>
+  <details class="sol"><summary>Show: y = 60 - 2(15) = 30&hellip;</summary>
+<p>$\displaystyle y = 60 - 2(15) = 30$, so the pen is $\displaystyle 15\text{ m} \times 30\text{ m}$ and
+$\displaystyle A = 450$ m$\displaystyle ^{2}$. <span style="display:block;height:0.2em"></span>
+⚠ <strong>And the justification:</strong> $\displaystyle A''(x) = -4 < 0$ for every $\displaystyle x$, so the
+curve is concave down everywhere and $\displaystyle x = 15$ is the absolute maximum.</p>
+  </details>
+  <div class="key"><p>Every optimization problem is the same four moves: <strong>name the
+quantity to optimize</strong>, <strong>write the constraint</strong>, <strong>use the
+constraint to get one variable</strong>, <strong>differentiate and justify</strong>. The last
+one is the one that gets dropped &mdash; a critical number is not yet an answer.</p></div>
+</section>
+<section class="beat" aria-label="The Definite Integral as a Limit of Sums" data-source-line="302">
+  <h2>The Definite Integral as a Limit of Sums</h2>
+<p>No Fundamental Theorem here &mdash; this is the definition.</p>
+  <div class="turn your"><span class="badge">Your turn</span><p>Write $\displaystyle\int_{0}^{2}\left(x^{2}+1\right)dx$ as a limit of
+right-endpoint Riemann sums and evaluate the limit. You may use
+$\displaystyle\sum_{i=1}^{n} i = \frac{n(n+1)}{2}$ and
+$\displaystyle\sum_{i=1}^{n} i^{2} = \frac{n(n+1)(2n+1)}{6}$.</p></div>
+<p><strong>Set up the three pieces first.</strong> These are definitions, not steps in a
+calculation &mdash; write them down before any $\displaystyle \int$ or $\displaystyle \lim$ appears:</p>
+<ul><li>$\displaystyle \Delta x = \frac{b-a}{n} = \frac{2-0}{n} = \frac{2}{n}$   &mdash; the width of each of the $\displaystyle n$ strips</li><li>$\displaystyle x_{i} = a + i\,\Delta x = 0 + i\cdot\frac{2}{n} = \frac{2i}{n}$   &mdash; the <em>right</em> endpoint of strip $\displaystyle i$</li><li>$\displaystyle f(x_{i}) = \left(\frac{2i}{n}\right)^{2} + 1 = \frac{4i^{2}}{n^{2}} + 1$   &mdash; evaluate $\displaystyle f$ there</li></ul>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">now the chain, and the $\displaystyle \lim$ stays on every row until the $\displaystyle n$'s are gone</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle \int_{0}^{2}\left(x^{2}+1\right)dx = \lim_{n\to\infty}\sum_{i=1}^{n}\left(\frac{4i^{2}}{n^{2}}+1\right)\frac{2}{n}$</span><span class="ch-y">the definition, with the three pieces above</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{n\to\infty}\sum_{i=1}^{n}\left(\frac{8i^{2}}{n^{3}} + \frac{2}{n}\right)$</span><span class="ch-y">multiply each term by $\displaystyle \Delta x = \frac{2}{n}$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{n\to\infty}\left(\sum_{i=1}^{n}\frac{8i^{2}}{n^{3}} + \sum_{i=1}^{n}\frac{2}{n}\right)$</span><span class="ch-y">a sum of two terms splits into two sums</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{n\to\infty}\left(\frac{8}{n^{3}}\sum_{i=1}^{n} i^{2} + \frac{2}{n}\sum_{i=1}^{n} 1\right)$</span><span class="ch-y">$\displaystyle n$ does not depend on $\displaystyle i$, so those factors come out</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{n\to\infty}\left(\frac{8}{n^{3}}\cdot\frac{n(n+1)(2n+1)}{6} + \frac{2}{n}\cdot n\right)$</span><span class="ch-y">the two sum formulas</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{n\to\infty}\left(\frac{8\left(2n^{3}+3n^{2}+n\right)}{6n^{3}} + 2\right)$</span><span class="ch-y">$\displaystyle n(n+1)(2n+1) = 2n^{3}+3n^{2}+n$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{n\to\infty}\left(\frac{8}{3} + \frac{4}{n} + \frac{4}{3n^{2}} + 2\right)$</span><span class="ch-y">divide every term by $\displaystyle n^{3}$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{8}{3} + 2$</span><span class="ch-y">every term with an $\displaystyle n$ underneath goes to $\displaystyle 0$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \frac{14}{3}$</span><span class="ch-y">add</span></div>
+    <button type="button" class="more" aria-label="Next step of now the chain, and the $\displaystyle \lim$ stays on every row until the $\displaystyle n$'s are gone">&#9654;</button>
+  </div>
+  <div class="key"><p>⚠ <strong>A squared integrand needs $\displaystyle \sum i^{2}$.</strong> If the only
+formula you reach for is $\displaystyle \sum i = \frac{n(n+1)}{2}$, you can set the sum up
+correctly and still be unable to finish. Check against the Fundamental
+Theorem: $\displaystyle \left[\frac{x^{3}}{3}+x\right]_{0}^{2} = \frac{8}{3}+2 = \frac{14}{3}$.</p></div>
+</section>
+<section class="beat" aria-label="One Function, Four Questions" data-source-line="359">
+  <h2>One Function, Four Questions</h2>
+  <div class="turn your"><span class="badge">Your turn</span><p>Let $\displaystyle f(x) = 2x^{3} + 3x^{2} - 12x + 1$ on the closed interval
+$\displaystyle [-3,\,2]$.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> Find the critical numbers.  
+<strong>(b)</strong> Where is $\displaystyle f$ increasing and decreasing?  
+<strong>(c)</strong> Concavity and any inflection point.  
+<strong>(d)</strong> The absolute maximum and minimum on $\displaystyle [-3,2]$.
+<span style="display:block;height:0.2em"></span>
+<strong>Draw both number lines</strong> &mdash; one for $\displaystyle f'$, one for $\displaystyle f''$.</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">the critical numbers are where $\displaystyle f'$ is zero, so factor it</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle f(x) = 2x^{3} + 3x^{2} - 12x + 1$</span><span class="ch-y">the function</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle f'(x) = 6x^{2} + 6x - 12$</span><span class="ch-y">Power Rule, term by term</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = 6\left(x^{2} + x - 2\right)$</span><span class="ch-y">factor out the common $\displaystyle 6$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = 6(x+2)(x-1)$</span><span class="ch-y">factor the quadratic</span></div>
+    <button type="button" class="more" aria-label="Next step of the critical numbers are where $\displaystyle f'$ is zero, so factor it">&#9654;</button>
+  </div>
+  <details class="sol"><summary>Show: (a)</summary>
+<p><strong>(a)</strong> $\displaystyle f' = 0$ at $\displaystyle x = -2$ and $\displaystyle x = 1$; $\displaystyle f'$ exists everywhere, so
+those are the only critical numbers.
+<span style="display:block;height:0.2em"></span>
+<strong>(b)</strong> $\displaystyle f'$ is an upward parabola with roots $\displaystyle -2$ and $\displaystyle 1$: positive
+outside them, negative between. So $\displaystyle f$ is <strong>increasing</strong> on
+$\displaystyle (-\infty,-2)$ and $\displaystyle (1,\infty)$, <strong>decreasing</strong> on $\displaystyle (-2,1)$.
+<span style="display:block;height:0.2em"></span>
+<strong>(c)</strong> $\displaystyle f''(x) = 12x + 6 = 6(2x+1)$, which is zero at
+$\displaystyle x = -\frac12$ and changes sign there. <strong>Concave down</strong> on
+$\displaystyle \left(-\infty,-\frac12\right)$, <strong>concave up</strong> on
+$\displaystyle \left(-\frac12,\infty\right)$; the inflection point is
+$\displaystyle \left(-\frac12,\ \frac{15}{2}\right)$.</p>
+  </details>
+  <div class="key"><p>⚠ <strong>(d) is a different question, and it needs the endpoints.</strong>
+The Closed Interval Method tests the critical numbers <em>and</em> both ends:</p>
+<div class="dm">$$f(-3) = 10,\qquad f(-2) = 21,\qquad f(1) = -6,\qquad f(2) = 5$$</div>
+<p>Absolute maximum $\displaystyle 21$ at $\displaystyle x=-2$; absolute minimum $\displaystyle -6$ at $\displaystyle x=1$. A local
+extremum found in (b) is not automatically the absolute one &mdash; here it happens
+to be, and on a different interval it would not.</p></div>
+</section>
+<section class="beat" aria-label="l&#x27;Hospital: Check the Form First" data-source-line="415">
+  <h2>l&#x27;Hospital: Check the Form First</h2>
+  <div class="turn your"><span class="badge">Your turn</span><p>Evaluate each, or say why l'Hospital does not apply.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> $\displaystyle\lim_{x\to 0}\frac{e^{2x}-1-2x}{x^{2}}$   
+<strong>(b)</strong> $\displaystyle\lim_{x\to\infty}\frac{x^{2}}{e^{x}}$   
+<strong>(c)</strong> $\displaystyle\lim_{x\to 0^{+}} x\ln x$   
+<strong>(d)</strong> $\displaystyle\lim_{x\to 0^{+}}\frac{\cos x}{x}$</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">(c) a product is not a form the rule accepts &mdash; make it a quotient first</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle \lim_{x\to 0^{+}} x\ln x$</span><span class="ch-y">the form is $\displaystyle 0\cdot(-\infty)$: indeterminate, but not a quotient</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{x\to 0^{+}}\frac{\ln x}{1/x}$</span><span class="ch-y">write $\displaystyle x$ as $\displaystyle 1/(1/x)$ &mdash; now $\displaystyle \frac{-\infty}{\infty}$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{x\to 0^{+}}\frac{1/x}{-1/x^{2}}$</span><span class="ch-y">l'Hospital: differentiate top and bottom separately</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{x\to 0^{+}}\left(\frac{1}{x}\cdot\left(-x^{2}\right)\right)$</span><span class="ch-y">dividing by $\displaystyle -1/x^{2}$ is multiplying by $\displaystyle -x^{2}$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{x\to 0^{+}}(-x)$</span><span class="ch-y">cancel one factor of $\displaystyle x$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = 0$</span><span class="ch-y">now substitute &mdash; the form is no longer indeterminate</span></div>
+    <button type="button" class="more" aria-label="Next step of (c) a product is not a form the rule accepts &mdash; make it a quotient first">&#9654;</button>
+  </div>
+  <details class="sol"><summary>Show: (a)</summary>
+<p><strong>(a)</strong> $\displaystyle \frac{0}{0}$, and still $\displaystyle \frac00$ after one round:
+$\displaystyle \lim\frac{2e^{2x}-2}{2x} = \lim\frac{4e^{2x}}{2} = \mathbf{2}$.
+<span style="display:block;height:0.2em"></span>
+<strong>(b)</strong> $\displaystyle \frac{\infty}{\infty}$ twice:
+$\displaystyle \lim\frac{2x}{e^{x}} = \lim\frac{2}{e^{x}} = \mathbf{0}$. Exponentials beat
+powers.
+<span style="display:block;height:0.2em"></span>
+<strong>(d)</strong> ⚠ <strong>l'Hospital does not apply.</strong> The form is
+$\displaystyle \frac{1}{0^{+}}$, which is not indeterminate &mdash; the limit is $\displaystyle \boldsymbol{+\infty}$.
+Applying the rule anyway gives $\displaystyle \lim\frac{-\sin x}{1} = 0$, which is
+<strong>wrong</strong>.</p>
+  </details>
+  <div class="key"><p><strong>Check the form before you differentiate, every time.</strong> The
+rule needs $\displaystyle \frac{0}{0}$ or $\displaystyle \frac{\infty}{\infty}$. A product $\displaystyle 0\cdot\infty$
+has to be rewritten as a quotient first; anything else &mdash; like
+$\displaystyle \frac{1}{0}$ &mdash; is not indeterminate and already has an answer.</p></div>
+</section>
+<section class="beat" aria-label="Implicit: $y&#x27;$ Appears Because $y$ Is a Function of $x$" data-source-line="464">
+  <h2>Implicit: $y&#x27;$ Appears Because $y$ Is a Function of $x$</h2>
+  <div class="turn your"><span class="badge">Your turn</span><p>The curve $\displaystyle x^{2} + xy + y^{2} = 3$ passes through $\displaystyle (1,1)$.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> Find $\displaystyle \dfrac{dy}{dx}$, then the tangent line at $\displaystyle (1,1)$.   
+<strong>(b)</strong> Where on this curve is the tangent <strong>horizontal</strong>?</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">differentiate both sides; every $\displaystyle y$ carries a $\displaystyle \frac{dy}{dx}$ out with it</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle x^{2} + xy + y^{2} = 3$</span><span class="ch-y">the curve</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle \frac{d}{dx}\left(x^{2}\right) + \frac{d}{dx}(xy) + \frac{d}{dx}\left(y^{2}\right) = \frac{d}{dx}(3)$</span><span class="ch-y">differentiate both sides</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle 2x + \frac{d}{dx}(xy) + 2y\frac{dy}{dx} = 0$</span><span class="ch-y">Chain Rule on $\displaystyle y^{2}$; the derivative of a constant is $\displaystyle 0$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle 2x + \left(y + x\frac{dy}{dx}\right) + 2y\frac{dy}{dx} = 0$</span><span class="ch-y">Product Rule on $\displaystyle xy$: $\displaystyle (x)'y + x(y)'$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle x\frac{dy}{dx} + 2y\frac{dy}{dx} = -2x - y$</span><span class="ch-y">collect the $\displaystyle \frac{dy}{dx}$ terms on one side</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle \frac{dy}{dx}(x + 2y) = -2x - y$</span><span class="ch-y">factor out $\displaystyle \frac{dy}{dx}$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle \frac{dy}{dx} = -\frac{2x+y}{x+2y}$</span><span class="ch-y">divide by $\displaystyle (x+2y)$</span></div>
+    <button type="button" class="more" aria-label="Next step of differentiate both sides; every $\displaystyle y$ carries a $\displaystyle \frac{dy}{dx}$ out with it">&#9654;</button>
+  </div>
+  <details class="sol"><summary>Show: (a)</summary>
+<p><strong>(a)</strong> At $\displaystyle (1,1)$: $\displaystyle \dfrac{dy}{dx} = -\dfrac{2+1}{1+2} = -1$, so the
+tangent is $\displaystyle y - 1 = -1(x-1)$, that is $\displaystyle y = 2 - x$.
+<span style="display:block;height:0.2em"></span>
+<strong>(b)</strong> Horizontal means $\displaystyle \frac{dy}{dx} = 0$, so the <strong>numerator</strong>
+is zero: $\displaystyle 2x + y = 0$, giving $\displaystyle y = -2x$. Put that back into the curve:
+$\displaystyle x^{2} + x(-2x) + 4x^{2} = 3x^{2} = 3$, so $\displaystyle x = \pm 1$ and the points are
+$\displaystyle (1,-2)$ and $\displaystyle (-1,2)$.</p>
+  </details>
+  <div class="key"><p>⚠ <strong>Two things make this different from ordinary
+differentiation.</strong> Every $\displaystyle y$ you differentiate leaves a $\displaystyle \frac{dy}{dx}$ behind
+&mdash; that is the Chain Rule, because $\displaystyle y$ is a function of $\displaystyle x$. And any term with
+<em>both</em> letters, like $\displaystyle xy$, needs the <strong>Product Rule</strong> first. The
+answer is allowed to contain both $\displaystyle x$ and $\displaystyle y$; that is normal, not a sign you
+went wrong.</p></div>
+</section>
+<section class="beat" aria-label="The Difference Quotient, Computed Twice" data-source-line="512">
+  <h2>The Difference Quotient, Computed Twice</h2>
+  <div class="turn your"><span class="badge">Your turn</span><p>Form $\displaystyle \dfrac{f(a+h) - f(a)}{h}$, simplify until the $\displaystyle h$ in the
+denominator cancels, and evaluate $\displaystyle\lim_{h\to 0}$ of it.
+⚠ Keep the $\displaystyle \lim$ written on every line until the $\displaystyle h$ is gone &mdash; it is part of
+the statement, not decoration.
+<span style="display:block;height:0.2em"></span>
+<strong>(a)</strong> $\displaystyle f(x) = x^{2} - 4x$     
+<strong>(b)</strong> $\displaystyle f(x) = \dfrac{1}{x}$</p></div>
+  <div class="chain gen" aria-live="polite">
+    <p class="gc-cap">(b) is the one worth doing slowly &mdash; it is a common denominator, not a cancellation</p>
+    <div class="ch-row"><span class="ch-r">$\displaystyle \lim_{h\to 0}\frac{f(a+h)-f(a)}{h} = \lim_{h\to 0}\frac{\frac{1}{a+h} - \frac{1}{a}}{h}$</span><span class="ch-y">substitute $\displaystyle f(x) = \frac1x$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{h\to 0}\frac{\frac{a}{a(a+h)} - \frac{a+h}{a(a+h)}}{h}$</span><span class="ch-y">common denominator $\displaystyle a(a+h)$ on the top</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{h\to 0}\frac{\frac{a - (a+h)}{a(a+h)}}{h}$</span><span class="ch-y">combine the two fractions</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{h\to 0}\frac{\frac{-h}{a(a+h)}}{h}$</span><span class="ch-y">$\displaystyle a - (a+h) = -h$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{h\to 0}\left(\frac{-h}{a(a+h)}\cdot\frac{1}{h}\right)$</span><span class="ch-y">dividing by $\displaystyle h$ is multiplying by $\displaystyle \frac1h$</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = \lim_{h\to 0}\frac{-1}{a(a+h)}$</span><span class="ch-y">cancel the $\displaystyle h$ &mdash; now $\displaystyle h=0$ is safe to substitute</span></div>
+    <div class="ch-row rv" hidden><span class="ch-r">$\displaystyle = -\frac{1}{a^{2}}$</span><span class="ch-y">substitute $\displaystyle h = 0$</span></div>
+    <button type="button" class="more" aria-label="Next step of (b) is the one worth doing slowly &mdash; it is a common denominator, not a cancellation">&#9654;</button>
+  </div>
+  <details class="sol"><summary>Show: (a)</summary>
+<p><strong>(a)</strong> $f(a+h) - f(a) = \left(a^{2}+2ah+h^{2}-4a-4h\right) -
+\left(a^{2}-4a\right) = 2ah + h^{2} - 4h = h(2a + h - 4)$, so the quotient is
+$\displaystyle 2a + h - 4$, and as $\displaystyle h\to 0$ it is $\displaystyle \mathbf{2a-4}$ &mdash; which is $\displaystyle f'(a)$.</p>
+  </details>
+  <div class="key"><p><strong>One expression, two names.</strong> $\displaystyle \dfrac{f(a+h)-f(a)}{h}$ is the
+<strong>slope of the secant</strong> through $\displaystyle \left(a,f(a)\right)$ and
+$\displaystyle \left(a+h,f(a+h)\right)$, and it is the <strong>average rate of change</strong> of $\displaystyle f$
+over that interval. ⚠ And a rate is not a total: an average rate of change of
+$\displaystyle 3$ over an interval of length $\displaystyle 4$ means $\displaystyle f$ changed by $\displaystyle 3 \times 4 = 12$.</p></div>
+</section>
+</main>
+<p class="hint">11 sections &middot; solutions open on click</p>
+<dialog class="lb" aria-label="Enlarged figure">
+  <button class="close" aria-label="Close">&times;</button><img alt="Enlarged figure">
+</dialog>
+<script>
+// Editor scroll-sync. Same protocol the filled/blank builds use, so the editor
+// side needs no new message types: we post htmlSectionChanged as the reader
+// scrolls, and honour goToSection when the cursor moves in the tex.
+(function(){
+  if(!window.parent || window.parent===window) return;
+  var secs=document.querySelectorAll('main > section[data-source-line]');
+  if(!secs.length) return;
+  var cur=null, t=null;
+  function report(){
+    // the section covering 30% down the viewport -- the one being read, not
+    // the one clipped at the top edge
+    var mark=window.innerHeight*0.3, best=null;
+    for(var i=0;i<secs.length;i++){
+      var r=secs[i].getBoundingClientRect();
+      if(r.top<=mark && r.bottom>0) best=secs[i];
+    }
+    if(!best) return;
+    var line=parseInt(best.dataset.sourceLine,10);
+    if(!isNaN(line) && line!==cur){
+      cur=line;
+      window.parent.postMessage({type:'htmlSectionChanged',sourceLine:line},'*');
+    }
+  }
+  addEventListener('scroll',function(){clearTimeout(t);t=setTimeout(report,80);},
+                   {passive:true});
+  addEventListener('message',function(e){
+    if(!e.data || e.data.type!=='goToSection' || e.data.sourceLine==null) return;
+    // nearest section at or before the cursor: a cursor inside a frame should
+    // scroll to that frame, not fail to match its exact opening line
+    var best=null;
+    for(var i=0;i<secs.length;i++){
+      if(parseInt(secs[i].dataset.sourceLine,10)<=e.data.sourceLine) best=secs[i];
+    }
+    if(best){ cur=parseInt(best.dataset.sourceLine,10);
+              best.scrollIntoView({behavior:'smooth',block:'start'}); }
+  });
+})();
+// ── Advancing the page ────────────────────────────────────────────────────
+// One action, whether it arrives from a block's own arrow or from a key. A
+// presentation remote is just a USB keyboard sending Right/PageDown, so making
+// the page respond to those keys is all a clicker needs -- no pairing, no app.
+//
+// The order is document order within the section you are looking at: chain
+// rows, step lines and closed reveals alike. When a section has nothing left
+// hidden, the next press moves to the next section. That is the slide feel,
+// on a scrolling page.
+(function(){
+  function units(sec){
+    return [].slice.call(sec.querySelectorAll('.rv, .stp, details.sol'));
+  }
+  function covered(u){
+    return u.tagName === 'DETAILS' ? !u.open : u.hidden;
+  }
+  function uncover(u, yes){
+    if(u.tagName === 'DETAILS'){ u.open = yes; } else { u.hidden = !yes; }
+    pair(u, yes);
+  }
+  // Anything marked .pair in the same chain row rides with it.
+  function pair(u, yes){
+    var row = u.closest ? u.closest('.ch-row') : null;
+    if(!row) return;
+    [].forEach.call(row.querySelectorAll('.pair'), function(p){ p.hidden = !yes; });
+  }
+  function tidy(sec){
+    // a block's arrow retires once that block has nothing left to give
+    [].forEach.call(sec.querySelectorAll('.steps, .chain'), function(box){
+      var b = box.querySelector('button.more');
+      if(b) b.hidden = !box.querySelector('.rv[hidden], .stp[hidden]');
+    });
+  }
+  function sections(){
+    return [].slice.call(document.querySelectorAll('main > section.beat'));
+  }
+  function here(){
+    var mark = window.innerHeight * 0.3, best = null;
+    sections().forEach(function(s){
+      var r = s.getBoundingClientRect();
+      if(r.top <= mark && r.bottom > 0) best = s;
+    });
+    return best || sections()[0];
+  }
+  function go(sec, d){
+    var all = sections(), i = all.indexOf(sec) + d;
+    if(i >= 0 && i < all.length) all[i].scrollIntoView({behavior:'smooth', block:'start'});
+  }
+  window.__advance = function(d){
+    var sec = here();
+    if(!sec) return;
+    var us = units(sec);
+    if(d > 0){
+      for(var i = 0; i < us.length; i++){
+        if(covered(us[i])){
+          uncover(us[i], true); tidy(sec);
+          us[i].scrollIntoView({block:'nearest'});
+          return;
+        }
+      }
+      go(sec, 1);
+    } else {
+      for(var j = us.length - 1; j >= 0; j--){
+        if(!covered(us[j])){ uncover(us[j], false); tidy(sec); return; }
+      }
+      go(sec, -1);
+    }
+  };
+  var FWD = {ArrowRight:1, ArrowDown:1, PageDown:1, ' ':1, Enter:1, Spacebar:1};
+  var BACK = {ArrowLeft:1, ArrowUp:1, PageUp:1, Backspace:1};
+  document.addEventListener('keydown', function(e){
+    if(e.metaKey || e.ctrlKey || e.altKey) return;
+    // let a focused control have its own keys
+    var t = e.target;
+    if(t && t.closest && t.closest('button, a, summary, input, textarea, dialog')) return;
+    if(FWD[e.key]){ e.preventDefault(); window.__advance(1); }
+    else if(BACK[e.key]){ e.preventDefault(); window.__advance(-1); }
+  });
+
+  // Reveal-all. Drives the same uncover() every other control uses, so a page
+  // opened this way ends in exactly the state stepping through would leave it.
+  var ra = document.querySelector('.revealall');
+  if(ra) ra.addEventListener('click', function(){
+    var on = ra.getAttribute('aria-pressed') === 'true';
+    [].forEach.call(sections(), function(sec){
+      units(sec).forEach(function(u){ uncover(u, !on); });
+      tidy(sec);
+    });
+    ra.setAttribute('aria-pressed', on ? 'false' : 'true');
+    ra.textContent = on ? 'Reveal all answers' : 'Hide all answers';
+  });
+})();
+
+// One button per derivation: each press uncovers the next line.
+(function(){
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('.steps > button.more, .chain > button.more, details.sol > button.more');
+    if(!b) return;
+    var box=b.parentElement;
+    // .rv marks a revealable unit: a whole step block, a chain row, or the
+    // right-hand side of the chain's first row. One selector covers all three.
+    var next=box.querySelector('.rv[hidden], .stp[hidden]');
+    if(next){
+      next.hidden=false;
+      // its citation, if it has one, arrives on the same press
+      var row=next.closest?next.closest('.ch-row'):null;
+      if(row) [].forEach.call(row.querySelectorAll('.pair'),
+                              function(p){ p.hidden=false; });
+    }
+    if(!box.querySelector('.rv[hidden], .stp[hidden]')) b.hidden=true;
+  });
+})();
+(function(){
+  var dlg=document.querySelector('dialog.lb'), img=dlg.querySelector('img');
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('button.zoom');
+    if(b){ img.src=b.dataset.src;
+           img.alt=b.querySelector('img').alt;   // carry the real alt text over
+           dlg.showModal(); return; }
+    if(e.target.closest('dialog.lb .close') || e.target===dlg) dlg.close();
+  });
+  dlg.addEventListener('close',function(){ img.removeAttribute('src'); });
+})();
+</script>
+</body></html>
