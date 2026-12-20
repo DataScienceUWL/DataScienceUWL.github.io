@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 11 — Fine-tuning a Generative Model with LoRA¶ | DS 776</title>
+<meta name="description" content="Parameter-efficient fine-tuning with LoRA">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="../notebook.css">
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
+   <a href="index.html">Lessons</a></nav>
+<main id="main-content">
+
+<p class="course-info">Week 11</p>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=61dc60c8"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h1 id="Lesson-11-%E2%80%94-Fine-tuning-a-Generative-Model-with-LoRA">Lesson 11 — Fine-tuning a Generative Model with LoRA<a class="anchor-link" href="#Lesson-11-%E2%80%94-Fine-tuning-a-Generative-Model-with-LoRA">¶</a></h1><p>Week 5 fine-tuned an encoder, and you trained every parameter it had. That works for a
+66M-parameter DistilBERT and stops working almost immediately after.</p>
+<p>This week you fine-tune a <em>generative</em> model, and the first thing you meet is not a new
+idea but a wall: <strong>the model does not fit.</strong> Not the model's weights — those are fine. What
+does not fit is everything training needs <em>alongside</em> the weights.</p>
+<p>LoRA is the answer the field settled on, and it is strange enough to be worth seeing
+measured: you will train <strong>0.2% of a model's parameters</strong> and recover most of the benefit
+of training all of them.</p>
+<h3 id="What-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h3><ol>
+<li>Predicts the memory cost of full fine-tuning from arithmetic, then measures it.</li>
+<li>Shows that the prediction is why full fine-tuning of a 1.5B model cannot run on any GPU
+in this course's pool.</li>
+<li>Does the same work with LoRA, in <strong>5.4 GB</strong>.</li>
+<li>Fine-tunes a real model on a real task and asks whether it actually helped.</li>
+</ol>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=802b81b9"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="1.-Why-training-costs-so-much-more-than-inference">1. Why training costs so much more than inference<a class="anchor-link" href="#1.-Why-training-costs-so-much-more-than-inference">¶</a></h2><p>Loading a model for <em>inference</em> costs about two bytes per parameter in fp16. A 1.5B model
+is therefore about 3 GB, and that is the number people quote.</p>
+<p>Training is a different calculation, and the standard recipe is worth spelling out, because
+every term in it is forced:</p>
+<ul>
+<li><strong>fp32 master weights.</strong> You cannot train fp16 parameters directly — the gradient scaler
+refuses to unscale fp16 gradients. So mixed precision keeps a full-precision copy.</li>
+<li><strong>Gradients</strong>, one per parameter, same precision.</li>
+<li><strong>Adam's two moments</strong>, <code>m</code> and <code>v</code>, again one of each per parameter.</li>
+</ul>
+<p>Four fp32 quantities per parameter. Run the arithmetic before you run the code.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:arithmetic" id="cell-id=1edfb915">
+<div class="input">
+<div class="prompt input_prompt">In [1]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">memcap</span>
+
+<span class="n">memcap</span><span class="o">.</span><span class="n">bytes_per_param_table</span><span class="p">(</span><span class="mf">1.5e9</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>A 1.5B-parameter model, full fine-tune, AdamW:
+
+  weights, fp32 master copy     4 bytes/param      6.0 GB
+  gradients, fp32               4 bytes/param      6.0 GB
+  Adam first moment (m)         4 bytes/param      6.0 GB
+  Adam second moment (v)        4 bytes/param      6.0 GB
+                                                     
+  TOTAL                        16 bytes/param     24.0 GB   + activations
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=5f31b86b"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Before you run the next cell, commit to a prediction.</strong> The course pool's largest GPU
+capability is 24 GB. Does full fine-tuning of a 1.5B model fit in it?</p>
+<p>The arithmetic above is the whole argument, and it does not depend on anything you cannot
+already see.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=0382b8e0"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="Measuring-it-on-a-card-you-may-not-have">Measuring it on a card you may not have<a class="anchor-link" href="#Measuring-it-on-a-card-you-may-not-have">¶</a></h3><p>There is a problem with demonstrating a memory limit: it depends on your hardware. A reader
+on a 32 GB card sees full fine-tuning succeed; a reader on the pool's 16 GB T4 sees it fail.
+A lesson that says "this crashes" is then wrong for half its readers.</p>
+<p>So instead of relying on the card you happen to have, <code>memcap</code> <strong>imposes a ceiling</strong> with
+<code>torch.cuda.set_per_process_memory_fraction</code>. The allocator refuses past the limit, which
+produces the same failure a smaller card produces. Everyone sees the same thing.</p>
+<p>Each measurement runs in a <strong>separate process</strong>, and that detail is not fussiness — read
+the docstring in <code>memcap.py</code> for how getting it wrong inverted this lesson's own numbers
+the first time.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:full16" id="cell-id=fa7cea61">
+<div class="input">
+<div class="prompt input_prompt">In [2]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+
+<span class="c1"># The pool's T4 is 16 GB. Ask for full fine-tuning inside that ceiling.</span>
+<span class="n">full_16</span> <span class="o">=</span> <span class="n">memcap</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="s2">"full"</span><span class="p">,</span> <span class="n">cap_gb</span><span class="o">=</span><span class="mi">16</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  full  cap 16 GB   OUT OF MEMORY after reaching 15.19 GB
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=29367fae"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>It reaches about 15 GB and stops. Compare that with the 24 GB the arithmetic predicted: the
+allocator never got to finish assembling the optimizer, so the number you see is where it
+<em>ran out</em>, not what it <em>needed</em>.</p>
+<p>Now give it the largest capability the pool offers.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:full24" id="cell-id=1cb13905">
+<div class="input">
+<div class="prompt input_prompt">In [3]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">full_24</span> <span class="o">=</span> <span class="n">memcap</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="s2">"full"</span><span class="p">,</span> <span class="n">cap_gb</span><span class="o">=</span><span class="mi">24</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  full  cap 24 GB   OUT OF MEMORY after reaching 23.48 GB
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=63c3c32e"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Also out of memory. <strong>Full fine-tuning of a 1.5B model does not fit anywhere in this
+course's pool</strong>, and the arithmetic said so before either cell ran.</p>
+<p>For completeness, with no ceiling at all on the card this notebook is running on:</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:fullnone" id="cell-id=1390f9c7">
+<div class="input">
+<div class="prompt input_prompt">In [4]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">full_none</span> <span class="o">=</span> <span class="n">memcap</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="s2">"full"</span><span class="p">,</span> <span class="n">cap_gb</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  full  no cap     peak 30.91 GB    79.0 s   trainable 1,543,714,304 (100.0%)
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=544569b0"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>On a large enough card it <em>does</em> run. That matters for honesty: full fine-tuning is not
+impossible, it is <strong>expensive</strong>, and the peak it reports is the real cost of the recipe.
+Hold on to that figure — it is the thing LoRA has to beat.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=3ef47369"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="2.-LoRA:-train-a-small-correction-instead-of-the-weights">2. LoRA: train a small correction instead of the weights<a class="anchor-link" href="#2.-LoRA:-train-a-small-correction-instead-of-the-weights">¶</a></h2><p>A fine-tuned weight matrix is the original plus a change: $W' = W + \Delta W$. Full
+fine-tuning learns $\Delta W$ directly, which is why it costs one gradient and two optimizer
+moments for every entry in $W$.</p>
+<p>LoRA's claim is that $\Delta W$ does not need to be a full-rank matrix. It factors it:</p>
+<p>$$\Delta W = \frac{\alpha}{r} B A$$</p>
+<p>where $A$ is $r \times d$ and $B$ is $d \times r$, with $r$ small — 16 here. For a
+$d \times d$ matrix you store $2dr$ numbers instead of $d^2$, and when $r \ll d$ that is a
+large saving.</p>
+<p>Three consequences, all of which you can see in the next measurement:</p>
+<ol>
+<li><strong>The base model is frozen</strong>, so it needs no gradients and no optimizer state. It can
+stay in fp16.</li>
+<li><strong>Only $A$ and $B$ train.</strong> The optimizer is sized to the adapter, not the model.</li>
+<li>$\alpha/r$ scales the update, so changing $r$ does not silently change how strong the
+correction is.</li>
+</ol>
+<p>Same ceiling as before, same model, same twenty steps. Only the recipe changes.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:lora" id="cell-id=acb84adc">
+<div class="input">
+<div class="prompt input_prompt">In [5]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">lora_16</span> <span class="o">=</span> <span class="n">memcap</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="s2">"lora"</span><span class="p">,</span> <span class="n">cap_gb</span><span class="o">=</span><span class="mi">16</span><span class="p">)</span>
+<span class="n">lora_24</span> <span class="o">=</span> <span class="n">memcap</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="s2">"lora"</span><span class="p">,</span> <span class="n">cap_gb</span><span class="o">=</span><span class="mi">24</span><span class="p">)</span>
+<span class="n">lora_none</span> <span class="o">=</span> <span class="n">memcap</span><span class="o">.</span><span class="n">measure</span><span class="p">(</span><span class="s2">"lora"</span><span class="p">,</span> <span class="n">cap_gb</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  lora  cap 16 GB   peak  5.40 GB     9.2 s   trainable 2,179,072 (0.141%)
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  lora  cap 24 GB   peak  5.40 GB     8.6 s   trainable 2,179,072 (0.141%)
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  lora  no cap     peak  5.40 GB     7.0 s   trainable 2,179,072 (0.141%)
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=d5b3cde9"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="Read-those-three-rows-again">Read those three rows again<a class="anchor-link" href="#Read-those-three-rows-again">¶</a></h3><p>The peak is <strong>the same under every ceiling</strong> — and the same with no ceiling at all.</p>
+<p>That is the real lesson, and it is easy to miss because it looks like a null result. Memory
+use here is a property of <strong>the recipe</strong>, not of the card. LoRA does not fit into 16 GB by
+being frugal when it is watched; it simply never allocates the things that made full
+fine-tuning expensive. Change the card and nothing about the measurement moves.</p>
+<p>It is also the reason this works on the smallest pool capability, <code>gpu="6gb"</code>.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:table" id="cell-id=b0aed92c">
+<div class="input">
+<div class="prompt input_prompt">In [6]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">rows</span> <span class="o">=</span> <span class="p">[(</span><span class="s2">"full"</span><span class="p">,</span> <span class="n">full_16</span><span class="p">),</span> <span class="p">(</span><span class="s2">"full"</span><span class="p">,</span> <span class="n">full_24</span><span class="p">),</span> <span class="p">(</span><span class="s2">"full"</span><span class="p">,</span> <span class="n">full_none</span><span class="p">),</span>
+        <span class="p">(</span><span class="s2">"lora"</span><span class="p">,</span> <span class="n">lora_16</span><span class="p">),</span> <span class="p">(</span><span class="s2">"lora"</span><span class="p">,</span> <span class="n">lora_24</span><span class="p">),</span> <span class="p">(</span><span class="s2">"lora"</span><span class="p">,</span> <span class="n">lora_none</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'recipe'</span><span class="si">:</span><span class="s2">7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'ceiling'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'result'</span><span class="si">:</span><span class="s2">&gt;16</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'peak GB'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'seconds'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">52</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">:</span>
+    <span class="n">cap</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'cap_gb'</span><span class="p">]</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2"> GB"</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"cap_gb"</span><span class="p">]</span> <span class="k">else</span> <span class="s2">"none"</span>
+    <span class="k">if</span> <span class="n">r</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"ok"</span><span class="p">):</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">cap</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'completed'</span><span class="si">:</span><span class="s2">&gt;16</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'peak_gb'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;8.2f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'seconds'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;8.1f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">reached</span> <span class="o">=</span> <span class="n">r</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"reached_gb"</span><span class="p">)</span>
+        <span class="n">detail</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">reached</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">"</span> <span class="k">if</span> <span class="n">reached</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="s2">"-"</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">cap</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'OUT OF MEMORY'</span><span class="si">:</span><span class="s2">&gt;16</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">detail</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> "</span>
+              <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'seconds'</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="si">:</span><span class="s2">&gt;8.1f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="k">if</span> <span class="n">full_none</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"ok"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">lora_none</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"ok"</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">memory   </span><span class="si">{</span><span class="n">full_none</span><span class="p">[</span><span class="s1">'peak_gb'</span><span class="p">]</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">lora_none</span><span class="p">[</span><span class="s1">'peak_gb'</span><span class="p">]</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">x less with LoRA"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"time     </span><span class="si">{</span><span class="n">full_none</span><span class="p">[</span><span class="s1">'seconds'</span><span class="p">]</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">lora_none</span><span class="p">[</span><span class="s1">'seconds'</span><span class="p">]</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">x faster"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"params   </span><span class="si">{</span><span class="n">full_none</span><span class="p">[</span><span class="s1">'trainable'</span><span class="p">]</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">lora_none</span><span class="p">[</span><span class="s1">'trainable'</span><span class="p">]</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2">x fewer trained "</span>
+          <span class="sa">f</span><span class="s2">"(</span><span class="si">{</span><span class="n">lora_none</span><span class="p">[</span><span class="s1">'trainable'</span><span class="p">]</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">lora_none</span><span class="p">[</span><span class="s1">'total'</span><span class="p">]</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"= </span><span class="si">{</span><span class="n">lora_none</span><span class="p">[</span><span class="s1">'trainable_pct'</span><span class="p">]</span><span class="si">}</span><span class="s2">%)"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>recipe   ceiling           result  peak GB  seconds
+----------------------------------------------------
+full       16 GB    OUT OF MEMORY    15.19     10.4
+full       24 GB    OUT OF MEMORY    23.48      7.3
+full        none        completed    30.91     79.0
+lora       16 GB        completed     5.40      9.2
+lora       24 GB        completed     5.40      8.6
+lora        none        completed     5.40      7.0
+
+memory   5.7x less with LoRA
+time     11.3x faster
+params   708x fewer trained (2,179,072 of 1,545,893,376 = 0.141%)
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=ef6ca587"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="3.-Which-matrices-get-adapters,-and-how-big-are-they">3. Which matrices get adapters, and how big are they<a class="anchor-link" href="#3.-Which-matrices-get-adapters,-and-how-big-are-they">¶</a></h2><p><code>target_modules=["q_proj", "v_proj"]</code> in the config above is a choice, not a default worth
+ignoring. It attaches adapters to the query and value projections of every attention block
+and leaves everything else — the key projection, the output projection, the whole MLP —
+untouched.</p>
+<p>That particular pair is the convention from the LoRA paper, and it is a reasonable starting
+point rather than a law. Look at what it produced.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:adapters" id="cell-id=da7a3470">
+<div class="input">
+<div class="prompt input_prompt">In [7]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">peft</span><span class="w"> </span><span class="kn">import</span> <span class="n">LoraConfig</span><span class="p">,</span> <span class="n">get_peft_model</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">transformers</span><span class="w"> </span><span class="kn">import</span> <span class="n">AutoModelForCausalLM</span>
+
+<span class="n">base</span> <span class="o">=</span> <span class="n">AutoModelForCausalLM</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span>
+    <span class="s2">"Qwen/Qwen2.5-0.5B-Instruct"</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">)</span>
+<span class="n">peft_model</span> <span class="o">=</span> <span class="n">get_peft_model</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">LoraConfig</span><span class="p">(</span>
+    <span class="n">r</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span> <span class="n">lora_alpha</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">lora_dropout</span><span class="o">=</span><span class="mf">0.05</span><span class="p">,</span>
+    <span class="n">target_modules</span><span class="o">=</span><span class="p">[</span><span class="s2">"q_proj"</span><span class="p">,</span> <span class="s2">"v_proj"</span><span class="p">],</span> <span class="n">task_type</span><span class="o">=</span><span class="s2">"CAUSAL_LM"</span><span class="p">))</span>
+
+<span class="n">peft_model</span><span class="o">.</span><span class="n">print_trainable_parameters</span><span class="p">()</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">the first few adapter tensors:"</span><span class="p">)</span>
+<span class="n">shown</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">peft_model</span><span class="o">.</span><span class="n">named_parameters</span><span class="p">():</span>
+    <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">requires_grad</span> <span class="ow">and</span> <span class="n">shown</span> <span class="o">&lt;</span> <span class="mi">6</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">name</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s1">'base_model.model.'</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">58</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="nb">tuple</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="n">shown</span> <span class="o">+=</span> <span class="mi">1</span>
+
+<span class="n">n_adapters</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">peft_model</span><span class="o">.</span><span class="n">named_parameters</span><span class="p">()</span>
+                 <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">requires_grad</span> <span class="ow">and</span> <span class="n">n</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"lora_A.default.weight"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="si">{</span><span class="n">n_adapters</span><span class="si">}</span><span class="s2"> adapted matrices, each with an A and a B"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>trainable params: 1,081,344 || all params: 495,114,112 || trainable%: 0.2184
+
+the first few adapter tensors:
+  model.layers.0.self_attn.q_proj.lora_A.default.weight      (16, 896)
+  model.layers.0.self_attn.q_proj.lora_B.default.weight      (896, 16)
+  model.layers.0.self_attn.v_proj.lora_A.default.weight      (16, 896)
+  model.layers.0.self_attn.v_proj.lora_B.default.weight      (128, 16)
+  model.layers.1.self_attn.q_proj.lora_A.default.weight      (16, 896)
+  model.layers.1.self_attn.q_proj.lora_B.default.weight      (896, 16)
+
+48 adapted matrices, each with an A and a B
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=fd062ffa"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Every <code>lora_A</code> has shape <code>(16, d_in)</code> and every <code>lora_B</code> has <code>(d_out, 16)</code>. The 16 is <code>r</code>,
+and it is the only dimension the two share — which is the whole mechanism: everything the
+adapter learns has to pass through a 16-dimensional bottleneck.</p>
+<p>Look at the <code>v_proj</code> rows, though. Their <code>lora_B</code> is much smaller than <code>q_proj</code>'s, because
+this model uses <strong>grouped-query attention</strong>: several query heads share one key/value head,
+so <code>v_proj</code> projects to a narrower space than <code>q_proj</code> does. A useful reminder that <code>d</code> is
+not one number — it is whatever the matrix you attached to happens to be.</p>
+<p>Nothing else in the model carries a gradient.</p>
+<hr/>
+<h2 id="4.-Does-it-actually-work?">4. Does it actually work?<a class="anchor-link" href="#4.-Does-it-actually-work?">¶</a></h2><p>Everything so far was about cost. A cheap method that does not learn is not a bargain, so
+now fine-tune a model on a real task and measure whether it helped.</p>
+<p>The task is three-class sentiment on tweets (<code>cardiffnlp/tweet_eval</code>). The script is
+<code>train_lora.py</code>; submit it the same way you have submitted every job this term.</p>
+<p><strong>Note what it measures first.</strong> Before any training, it scores the base model zero-shot.
+Without that baseline, an accuracy after fine-tuning is a number with nothing to compare
+against.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:train" id="cell-id=d203f7a4">
+<div class="input">
+<div class="prompt input_prompt">In [8]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">ds776_jobs</span><span class="w"> </span><span class="kn">import</span> <span class="n">submit</span><span class="p">,</span> <span class="n">where</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"this job would run on:"</span><span class="p">,</span> <span class="n">where</span><span class="p">(</span><span class="s2">"16gb"</span><span class="p">))</span>
+<span class="n">job</span> <span class="o">=</span> <span class="n">submit</span><span class="p">(</span><span class="s2">"train_lora.py"</span><span class="p">,</span> <span class="n">gpu</span><span class="o">=</span><span class="s2">"16gb"</span><span class="p">,</span> <span class="n">max_minutes</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">assignment</span><span class="o">=</span><span class="s2">"a09"</span><span class="p">)</span>
+<span class="n">job</span><span class="o">.</span><span class="n">wait</span><span class="p">()</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">job</span><span class="o">.</span><span class="n">metrics</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">indent</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>this job would run on: local
+running on your NVIDIA GeForce RTX 5090 (34.2 GB)
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>{
+ "smoke": false,
+ "model": "Qwen/Qwen2.5-0.5B-Instruct",
+ "device": "cuda",
+ "zero_shot_accuracy": 0.45,
+ "lora_accuracy": 0.684,
+ "gain": 0.234,
+ "trainable_params": 1081344,
+ "total_params": 495114112,
+ "trainable_pct": 0.2184,
+ "n_train": 2000,
+ "n_eval": 500,
+ "epochs": 1,
+ "train_seconds": 43.2,
+ "total_seconds": 50.6,
+ "peak_vram_gb": 3.3
+}
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=82abf44f"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="The-baseline-is-the-whole-story">The baseline is the whole story<a class="anchor-link" href="#The-baseline-is-the-whole-story">¶</a></h3><p>Three numbers matter, and two of them are easy to skip past.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:floor" id="cell-id=2b057125">
+<div class="input">
+<div class="prompt input_prompt">In [9]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">Counter</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_dataset</span>
+
+<span class="n">ev</span> <span class="o">=</span> <span class="n">load_dataset</span><span class="p">(</span><span class="s2">"cardiffnlp/tweet_eval"</span><span class="p">,</span> <span class="s2">"sentiment"</span><span class="p">)[</span><span class="s2">"validation"</span><span class="p">]</span>
+<span class="n">ev</span> <span class="o">=</span> <span class="n">ev</span><span class="o">.</span><span class="n">shuffle</span><span class="p">(</span><span class="n">seed</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span><span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">m</span><span class="p">[</span><span class="s2">"n_eval"</span><span class="p">]))</span>
+<span class="n">counts</span> <span class="o">=</span> <span class="n">Counter</span><span class="p">(</span><span class="n">ev</span><span class="p">[</span><span class="s2">"label"</span><span class="p">])</span>
+<span class="n">floor</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">counts</span><span class="o">.</span><span class="n">values</span><span class="p">())</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">ev</span><span class="p">)</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'always guess the commonest label'</span><span class="si">:</span><span class="s2">34</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">floor</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'base model, zero-shot'</span><span class="si">:</span><span class="s2">34</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'zero_shot_accuracy'</span><span class="p">]</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">"</span>
+      <span class="sa">f</span><span class="s2">"   (</span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'zero_shot_accuracy'</span><span class="p">]</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">floor</span><span class="si">:</span><span class="s2">+.3f</span><span class="si">}</span><span class="s2"> vs the floor)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'after LoRA'</span><span class="si">:</span><span class="s2">34</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'lora_accuracy'</span><span class="p">]</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">"</span>
+      <span class="sa">f</span><span class="s2">"   (</span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'lora_accuracy'</span><span class="p">]</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">floor</span><span class="si">:</span><span class="s2">+.3f</span><span class="si">}</span><span class="s2"> vs the floor)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">trained </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'trainable_params'</span><span class="p">]</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> parameters "</span>
+      <span class="sa">f</span><span class="s2">"(</span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'trainable_pct'</span><span class="p">]</span><span class="si">}</span><span class="s2">% of </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'total_params'</span><span class="p">]</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2">) "</span>
+      <span class="sa">f</span><span class="s2">"in </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'train_seconds'</span><span class="p">]</span><span class="si">}</span><span class="s2">s, peak </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'peak_vram_gb'</span><span class="p">]</span><span class="si">}</span><span class="s2"> GB"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>always guess the commonest label   0.428
+base model, zero-shot              0.450   (+0.022 vs the floor)
+after LoRA                         0.684   (+0.256 vs the floor)
+
+trained 1,081,344 parameters (0.2184% of 495,114,112) in 43.2s, peak 3.3 GB
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=65037879"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>The zero-shot row is the one worth sitting with.</p>
+<p>An instruction-tuned model, asked in plain English to classify sentiment, lands barely
+above the score you get by ignoring the tweet entirely and always answering with the
+commonest label. Its apparent competence at this task is <strong>almost entirely illusory</strong> —
+and you would never have known from the accuracy alone, which looks like a respectable
+number until the floor is next to it.</p>
+<p>This is the same discipline as week 6, and it keeps mattering: <em>an accuracy without a
+baseline is not a measurement.</em></p>
+<p>Against that, LoRA's result is a real gain, and it came from roughly a million trained
+parameters in about half a minute.</p>
+<p>A caution to carry into the activity: one run is one sample. These models are small, the
+evaluation set is 500 rows, and a couple of points either way is noise rather than news.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=326903d9"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="5.-The-adapter-is-the-deliverable">5. The adapter is the deliverable<a class="anchor-link" href="#5.-The-adapter-is-the-deliverable">¶</a></h2><p>Because only $A$ and $B$ trained, the thing you saved is not a model. It is the correction.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:adapter_size" id="cell-id=0ccfe9a4">
+<div class="input">
+<div class="prompt input_prompt">In [10]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="n">ad</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"outputs/lora_adapter"</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">ad</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+    <span class="n">files</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">ad</span><span class="o">.</span><span class="n">rglob</span><span class="p">(</span><span class="s2">"*"</span><span class="p">)</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">())</span>
+    <span class="n">total</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">files</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">files</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">p</span><span class="o">.</span><span class="n">name</span><span class="si">:</span><span class="s2">34</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">p</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span><span class="o">/</span><span class="mf">1e6</span><span class="si">:</span><span class="s2">8.2f</span><span class="si">}</span><span class="s2"> MB"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="s1">'total'</span><span class="si">:</span><span class="s2">34</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">total</span><span class="o">/</span><span class="mf">1e6</span><span class="si">:</span><span class="s2">8.2f</span><span class="si">}</span><span class="s2"> MB"</span><span class="p">)</span>
+    <span class="n">base_mb</span> <span class="o">=</span> <span class="n">m</span><span class="p">[</span><span class="s2">"total_params"</span><span class="p">]</span> <span class="o">*</span> <span class="mi">2</span> <span class="o">/</span> <span class="mf">1e6</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">  base model in fp16 </span><span class="si">{</span><span class="n">base_mb</span><span class="si">:</span><span class="s2">,.0f</span><span class="si">}</span><span class="s2"> MB -&gt; adapter is "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="mi">100</span><span class="o">*</span><span class="n">total</span><span class="o">/</span><span class="mf">1e6</span><span class="o">/</span><span class="n">base_mb</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">% of it"</span><span class="p">)</span>
+<span class="k">else</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"no adapter on disk; run the training cell first"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  README.md                              0.01 MB
+  adapter_config.json                    0.00 MB
+  adapter_model.safetensors              4.34 MB
+  total                                  4.34 MB
+
+  base model in fp16 990 MB -&gt; adapter is 0.44% of it
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=ba40a104"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>A few megabytes against roughly a gigabyte. Three practical consequences:</p>
+<ul>
+<li><strong>One base, many adapters.</strong> Ship one copy of the model and a small file per task,
+loaded at request time.</li>
+<li><strong>Cheap to version.</strong> An adapter fits in a git repository; a fine-tuned 1.5B model does
+not.</li>
+<li><strong>Mergeable.</strong> <code>merge_and_unload()</code> folds $BA$ back into $W$, giving an ordinary model
+with no adapter and no inference overhead — at the cost of no longer being able to
+detach it.</li>
+</ul>
+<hr/>
+<h2 id="6.-When-the-pool-is-not-enough">6. When the pool is not enough<a class="anchor-link" href="#6.-When-the-pool-is-not-enough">¶</a></h2><p>Every job this term has gone through one call, and you have never named a provider, chosen
+a GPU model, or held a credential that can spend money. For a final project that may want
+more than the pool allows, <code>OUTGROWING_THE_POOL.md</code> lifts the curtain: the same call against
+your own account, the raw <code>run_uv_job</code> underneath it, and how to resume a long training run
+across several short jobs.</p>
+<p>Read it when you need it. The short version:</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fits in 20 min and 24 GB</td>
+<td>the pool — free to you</td>
+</tr>
+<tr>
+<td>Needs longer</td>
+<td><code>persist=True</code> and resume across jobs — still free</td>
+</tr>
+<tr>
+<td>Needs bigger hardware</td>
+<td><code>backend="own"</code>, a few dollars</td>
+</tr>
+<tr>
+<td>Needs something the wrapper hides</td>
+<td><code>run_uv_job</code> directly</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=97aa9058"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="What-the-activity-asks">What the activity asks<a class="anchor-link" href="#What-the-activity-asks">¶</a></h2><p>Activity 9 gives you the same script and asks you to make three choices and defend them
+with measurements: <strong>the rank $r$</strong>, <strong>which modules to adapt</strong>, and <strong>how much data to
+train on</strong>. One of those three matters considerably more than the other two, and finding out
+which is the point.</p>
+<p>Carry three habits out of this lesson:</p>
+<ol>
+<li><strong>Predict from arithmetic before measuring.</strong> It told you full fine-tuning would not fit
+before any code ran.</li>
+<li><strong>Measure the floor.</strong> The zero-shot row only became interesting once the
+majority-class baseline sat beside it.</li>
+<li><strong>Isolate a measurement that can fail.</strong> A run that dies of OOM holds its memory, and
+the next thing you measure inherits the mess.</li>
+</ol>
+</div>
+</div>
+</div>
+
+</main>
+<footer>
+<p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-20</p>
+</footer>
+</body>
+</html>

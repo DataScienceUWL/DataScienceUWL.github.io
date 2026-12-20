@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 8 — Prompting, Decoding, and Getting a Model to Act¶ | DS 776</title>
+<meta name="description" content="Prompting, decoding, and tool use">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="../notebook.css">
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
+   <a href="index.html">Lessons</a></nav>
+<main id="main-content">
+
+<p class="course-info">Week 8</p>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=52cae645"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h1 id="Lesson-8-%E2%80%94-Prompting,-Decoding,-and-Getting-a-Model-to-Act">Lesson 8 — Prompting, Decoding, and Getting a Model to Act<a class="anchor-link" href="#Lesson-8-%E2%80%94-Prompting,-Decoding,-and-Getting-a-Model-to-Act">¶</a></h1><p>A trained language model does one thing: given a sequence, it produces a probability
+distribution over the next token. Everything you have seen it <em>do</em> — answer, summarise,
+classify — is that one operation wrapped in two layers of choice:</p>
+<ol>
+<li><strong>What you put in front of it.</strong> The prompt.</li>
+<li><strong>How you turn distributions into text.</strong> The decoding strategy.</li>
+</ol>
+<p>Neither is a detail, and the second is the one people skip. This lesson measures five
+decoding strategies and finds that <strong>the strategy producing the text the model considers
+most probable produces the worst text</strong> — and that the two metrics everyone uses to detect
+that are both maximised by gibberish.</p>
+<p>Then it adds the third layer: <strong>letting the model call your code</strong>. That is the whole
+mechanism behind every "agent", and it is smaller than you expect.</p>
+<h3 id="What-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h3><ol>
+<li>Compares five decoding strategies on two tasks that disagree about which is best.</li>
+<li>Shows that both the length you measure at and the measure you choose can hide the result.</li>
+<li>Builds a tool-calling loop and watches a model recover from an error you hand it.</li>
+</ol>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=aa7c9d24"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="1.-Decoding:-five-ways-to-turn-distributions-into-text">1. Decoding: five ways to turn distributions into text<a class="anchor-link" href="#1.-Decoding:-five-ways-to-turn-distributions-into-text">¶</a></h2><p>The model gives you a distribution at every step. These five do different things with it:</p>
+<table>
+<thead>
+<tr>
+<th>strategy</th>
+<th>what it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>greedy</strong></td>
+<td>take the single most likely token, every time</td>
+</tr>
+<tr>
+<td><strong>beam-4</strong></td>
+<td>keep 4 running candidate sequences, return the highest-scoring one</td>
+</tr>
+<tr>
+<td><strong>top-k-50</strong></td>
+<td>sample from the 50 most likely tokens</td>
+</tr>
+<tr>
+<td><strong>top-p-0.9</strong></td>
+<td>sample from the smallest set whose probability sums to 0.9</td>
+</tr>
+<tr>
+<td><strong>temp-1.5</strong></td>
+<td>sample from everything, with the distribution flattened</td>
+</tr>
+</tbody>
+</table>
+<p>Only the first two are deterministic. The other three will give you different text on every
+run, which matters for every claim you make about them.</p>
+<p>Two tasks, because a decoding strategy is not good or bad in the abstract:</p>
+<ul>
+<li><strong>open-ended</strong> — eight prompts asking for description or story, where there is no right
+answer and the question is whether the text is any good.</li>
+<li><strong>closed</strong> — eight questions with exactly one right answer, checkable by string match.</li>
+</ul>
+<p>Run the probe. It takes about seven minutes and 1.1 GB.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:probe" id="cell-id=75f38ec0">
+<div class="input">
+<div class="prompt input_prompt">In [1]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"outputs/decode_probe.json"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+    <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">([</span><span class="nb">__import__</span><span class="p">(</span><span class="s2">"sys"</span><span class="p">)</span><span class="o">.</span><span class="n">executable</span><span class="p">,</span> <span class="s2">"decode_probe.py"</span><span class="p">],</span> <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="n">D</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="s2">"outputs/decode_probe.json"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">D</span><span class="p">[</span><span class="s1">'model'</span><span class="p">]</span><span class="si">}</span><span class="s2">  ·  </span><span class="si">{</span><span class="n">D</span><span class="p">[</span><span class="s1">'max_new_tokens'</span><span class="p">]</span><span class="si">}</span><span class="s2"> tokens  ·  "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">D</span><span class="p">[</span><span class="s1">'n_open'</span><span class="p">]</span><span class="si">}</span><span class="s2"> open prompts  ·  </span><span class="si">{</span><span class="n">D</span><span class="p">[</span><span class="s1">'n_closed'</span><span class="p">]</span><span class="si">}</span><span class="s2"> closed questions"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"peak VRAM </span><span class="si">{</span><span class="n">D</span><span class="p">[</span><span class="s1">'peak_vram_gb'</span><span class="p">]</span><span class="si">}</span><span class="s2"> GB, </span><span class="si">{</span><span class="n">D</span><span class="p">[</span><span class="s1">'total_seconds'</span><span class="p">]</span><span class="si">}</span><span class="s2"> s</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'strategy'</span><span class="si">:</span><span class="s2">11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'distinct-2'</span><span class="si">:</span><span class="s2">&gt;11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'repeat-4'</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'sum logP'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'per-token'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'words'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">64</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">D</span><span class="p">[</span><span class="s2">"open"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">k</span><span class="si">:</span><span class="s2">11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'distinct_2'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;11.4f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'repeat_4'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;9.4f</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'sum_logprob'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;10.2f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'mean_logprob'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;10.4f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'mean_words'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;7.1f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>Qwen/Qwen2.5-0.5B-Instruct  ·  300 tokens  ·  8 open prompts  ·  8 closed questions
+peak VRAM 1.14 GB, 515.4 s
+
+strategy     distinct-2  repeat-4   sum logP  per-token   words
+----------------------------------------------------------------
+greedy           0.9417    0.0091    -242.28    -0.8806   237.4
+beam-4           0.7588    0.2202     -87.71    -0.3982   184.2
+top-k-50         0.9794    0.0000    -663.15    -2.3934   233.9
+top-p-0.9        0.9855    0.0000    -682.86    -2.4630   220.5
+temp-1.5         1.0000    0.0000   -3298.05   -10.9935   143.6
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=70a78d9d"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Three columns to read carefully.</p>
+<p><strong><code>repeat-4</code></strong> is the fraction of 4-word sequences that occur more than once in the output.
+It is the standard measure of <em>degeneration</em> — text that has started looping.</p>
+<p><strong><code>distinct-2</code></strong> is unique word-pairs over total word-pairs. Lower means more repetitive.</p>
+<p><strong><code>sum logP</code> and <code>per-token</code></strong> are $\log P(\text{output} \mid \text{prompt})$ — how probable
+the model considers its own output, conditioned on what it was asked. This is the quantity
+beam search exists to maximise, so it is the fair way to ask whether beam search got what it
+went looking for. The per-token column divides by length, which is what makes outputs of
+different lengths comparable.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=cecb5cba"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="2.-The-likelihood-trap">2. The likelihood trap<a class="anchor-link" href="#2.-The-likelihood-trap">¶</a></h2><p>Look at <code>beam-4</code> against <code>greedy</code>.</p>
+<p>Beam search won. Per token its text is about <strong>1.6× as probable</strong> as greedy's — it searched
+four candidate sequences and found higher-scoring text, exactly as advertised.</p>
+<p>(That figure needs care. Log-probabilities do not divide: to compare two probabilities you
+exponentiate the <em>difference</em> of their logs. Dividing −0.379 by −0.875 gives 0.43, which is
+not a ratio of anything, and an earlier version of the cell above printed exactly that.)</p>
+<p>And it repeats <strong>about 22% of its 4-grams</strong>, against greedy's 0.9%. Its <code>distinct-2</code> is
+0.76 where every other strategy is between 0.94 and 1.00.</p>
+<p>That is not a bug in beam search. It is beam search working: <strong>the most probable
+continuation of a sentence is very often a sentence you have already written.</strong> Optimising
+likelihood harder optimises toward loops, and this is why nobody uses beam search for
+open-ended generation despite it being the method that best achieves the stated objective.</p>
+<p>The general form is worth carrying out of this course: <em>the thing you can measure is not
+always the thing you want.</em> Here the gap is visible because we measured both.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:trap" id="cell-id=4c57a426">
+<div class="input">
+<div class="prompt input_prompt">In [2]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+
+<span class="n">o</span> <span class="o">=</span> <span class="n">D</span><span class="p">[</span><span class="s2">"open"</span><span class="p">]</span>
+<span class="n">b</span><span class="p">,</span> <span class="n">g</span> <span class="o">=</span> <span class="n">o</span><span class="p">[</span><span class="s2">"beam-4"</span><span class="p">],</span> <span class="n">o</span><span class="p">[</span><span class="s2">"greedy"</span><span class="p">]</span>
+<span class="c1"># Log-probabilities do not divide. To compare probabilities, exponentiate the</span>
+<span class="c1"># DIFFERENCE of the logs: P_b/P_g = exp(logP_b - logP_g). Dividing the logs</span>
+<span class="c1"># gives 0.43, which is not a ratio of anything.</span>
+<span class="n">ratio</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="s2">"mean_logprob"</span><span class="p">]</span> <span class="o">-</span> <span class="n">g</span><span class="p">[</span><span class="s2">"mean_logprob"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"per token, beam-4's text is </span><span class="si">{</span><span class="n">ratio</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">x as probable as greedy's"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"   and it repeats </span><span class="si">{</span><span class="n">b</span><span class="p">[</span><span class="s1">'repeat_4'</span><span class="p">]</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="nb">max</span><span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="s1">'repeat_4'</span><span class="p">],</span><span class="w"> </span><span class="mf">1e-9</span><span class="p">)</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2">x as much"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">()</span>
+<span class="n">ranked_lp</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">o</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">k</span><span class="p">:</span> <span class="o">-</span><span class="n">o</span><span class="p">[</span><span class="n">k</span><span class="p">][</span><span class="s2">"mean_logprob"</span><span class="p">])</span>
+<span class="n">ranked_rep</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">o</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">k</span><span class="p">:</span> <span class="o">-</span><span class="n">o</span><span class="p">[</span><span class="n">k</span><span class="p">][</span><span class="s2">"repeat_4"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"by likelihood (most probable first):"</span><span class="p">,</span> <span class="s2">" &gt; "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">ranked_lp</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"by repetition (most repetitive first):"</span><span class="p">,</span> <span class="s2">" &gt; "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">ranked_rep</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>per token, beam-4's text is 1.62x as probable as greedy's
+   and it repeats 24x as much
+
+by likelihood (most probable first): beam-4 &gt; greedy &gt; top-k-50 &gt; top-p-0.9 &gt; temp-1.5
+by repetition (most repetitive first): beam-4 &gt; greedy &gt; top-k-50 &gt; top-p-0.9 &gt; temp-1.5
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=8b9db42c"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>The top of those two orderings is the same. The two most probable strategies are the two
+that repeat, and everything that samples is clean.</p>
+<hr/>
+<h2 id="3.-The-trap-behind-the-trap">3. The trap behind the trap<a class="anchor-link" href="#3.-The-trap-behind-the-trap">¶</a></h2><p>Now look at <code>temp-1.5</code>.</p>
+<p>It has the <strong>best <code>distinct-2</code> in the table (1.0000)</strong> and is <strong>tied for the best
+<code>repeat-4</code> (0.0000)</strong>. On both metrics we just used to convict beam search, it is the
+winner.</p>
+<p>Here is what it produced.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:gibberish" id="cell-id=488b711c">
+<div class="input">
+<div class="prompt input_prompt">In [3]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="s2">"temp-1.5, answering 'What is the capital city of Japan?':</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"  "</span> <span class="o">+</span> <span class="n">D</span><span class="p">[</span><span class="s2">"closed"</span><span class="p">][</span><span class="s2">"temp-1.5"</span><span class="p">][</span><span class="s2">"misses"</span><span class="p">][</span><span class="mi">0</span><span class="p">][</span><span class="s2">"got"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"for comparison, greedy on an open-ended prompt:</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"  "</span> <span class="o">+</span> <span class="n">D</span><span class="p">[</span><span class="s2">"samples"</span><span class="p">][</span><span class="s2">"greedy"</span><span class="p">][:</span><span class="mi">300</span><span class="p">]</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">  "</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>temp-1.5, answering 'What is the capital city of Japan?':
+
+  Lonely language?. I gapmy unimaginy d�羌 qiŋzsche nsju cuch City Casey麀+: t
+
+for comparison, greedy on an open-ended prompt:
+
+  In a city where rain has been continuous for ten years, the landscape would be stark and barren. The streets would be lined with trees that have grown up over time, their roots reaching deep into the soil to anchor themselves in place. The buildings would stand tall and proud, their facades covered 
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=3518d9f6"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Both degeneration metrics are maximised by nonsense.</strong></p>
+<p>That is obvious once you see it and easy to miss in a table. <code>distinct-2</code> and <code>repeat-4</code> ask
+"does this text repeat itself?" Gibberish never repeats itself. A strategy that samples from
+the whole vocabulary will score perfectly on both and be unusable.</p>
+<p>So those metrics are <strong>necessary and nowhere near sufficient</strong>. They can tell you something
+has gone wrong in one specific way. They cannot tell you anything has gone right.</p>
+<p>The <code>per-token</code> column does catch it — temp-1.5's output is about <strong>4.5× less probable per
+token</strong> than top-p's, which is a very loud signal. But the clean way to catch it is to ask
+the model something that has a right answer.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:closed" id="cell-id=251e3ff3">
+<div class="input">
+<div class="prompt input_prompt">In [4]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'strategy'</span><span class="si">:</span><span class="s2">11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'closed-task accuracy'</span><span class="si">:</span><span class="s2">&gt;21</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'per-token logP'</span><span class="si">:</span><span class="s2">&gt;15</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">50</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">D</span><span class="p">[</span><span class="s2">"closed"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">k</span><span class="si">:</span><span class="s2">11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'accuracy'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;21.4f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">D</span><span class="p">[</span><span class="s1">'open'</span><span class="p">][</span><span class="n">k</span><span class="p">][</span><span class="s1">'mean_logprob'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;15.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="n">v</span> <span class="o">=</span> <span class="n">D</span><span class="p">[</span><span class="s2">"verdict"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">best on the closed task: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">v</span><span class="p">[</span><span class="s1">'best_on_closed'</span><span class="p">])</span><span class="si">}</span><span class="s2">"</span>
+      <span class="sa">f</span><span class="s2">"  (</span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'best_on_closed_value'</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"worst: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">v</span><span class="p">[</span><span class="s1">'worst_on_closed'</span><span class="p">])</span><span class="si">}</span><span class="s2">  (</span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'worst_on_closed_value'</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>strategy     closed-task accuracy  per-token logP
+--------------------------------------------------
+greedy                     0.8750         -0.8806
+beam-4                     0.8750         -0.3982
+top-k-50                   0.8750         -2.3934
+top-p-0.9                  0.8750         -2.4630
+temp-1.5                   0.2500        -10.9935
+
+best on the closed task: beam-4, greedy, top-k-50, top-p-0.9  (0.8750)
+worst: temp-1.5  (0.2500)
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=2f559451"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>temp-1.5 collapses from 0.875 to 0.250 — it cannot answer a factual question at all, which
+no amount of diversity compensates for.</p>
+<h3 id="And-read-the-tie-honestly">And read the tie honestly<a class="anchor-link" href="#And-read-the-tie-honestly">¶</a></h3><p><strong>Four strategies scored exactly 0.875.</strong> That is not four-way excellence; with eight
+questions the finest difference this task can see is 0.125, one question.</p>
+<p>So the closed task separates a <strong>catastrophic</strong> setting from sensible ones, and tells you
+nothing about which of the four sensible ones is better. Writing "greedy wins on factual
+questions" from this table would be reporting a tie as a result — and an earlier version of
+<code>decode_probe.py</code> did exactly that, because <code>max()</code> over a dictionary silently returns the
+first key of a tie. It now prints every tied leader.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=d7aa405c"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="4.-Two-ways-this-measurement-nearly-failed">4. Two ways this measurement nearly failed<a class="anchor-link" href="#4.-Two-ways-this-measurement-nearly-failed">¶</a></h2><p>Both are worth more than the result itself, because both will happen to you.</p>
+<h3 id="The-wrong-length">The wrong length<a class="anchor-link" href="#The-wrong-length">¶</a></h3><p>The first run of this probe used 80 new tokens instead of 300. At that length:</p>
+<table>
+<thead>
+<tr>
+<th>tokens</th>
+<th>greedy</th>
+<th>beam-4</th>
+<th>top-p-0.9</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>80</td>
+<td>0.0000</td>
+<td>0.0000</td>
+<td>0.0000</td>
+</tr>
+<tr>
+<td>300</td>
+<td>0.0202</td>
+<td><strong>0.2049</strong></td>
+<td>0.0000</td>
+</tr>
+<tr>
+<td>600</td>
+<td>0.0193</td>
+<td><strong>0.2049</strong></td>
+<td>0.0010</td>
+</tr>
+</tbody>
+</table>
+<p>Every strategy repeats nothing at 80 tokens. The comparison is not weak, it is <strong>empty</strong> —
+and it would have supported the conclusion that decoding strategy barely matters.
+Degeneration is a thing that happens <em>over length</em>, and a probe too short to let it happen
+cannot see it.</p>
+<p>(Beam search is identical at 300 and 600 because <code>early_stopping</code> terminates it. Raising the
+budget changes nothing, which is itself worth knowing.)</p>
+<h3 id="The-wrong-measure">The wrong measure<a class="anchor-link" href="#The-wrong-measure">¶</a></h3><p>The first version scored each output with no prompt in the context — asking "how probable is
+this text out of nowhere" rather than "how probable was this continuation of what I asked".
+No decoder optimises the former. That measure ranked beam-4 highest at 80 tokens and greedy
+highest at 300: <strong>an inversion produced entirely by the measure</strong>, with no change in the
+underlying generations.</p>
+<p>Two independent choices, each of which silently destroyed the finding. The habit that saves
+you is the one from week 11: <em>run the control that would disprove what you are about to
+claim.</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=7d0ae18c"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="5.-Prompting,-briefly,-because-it-is-mostly-decoding-in-disguise">5. Prompting, briefly, because it is mostly decoding in disguise<a class="anchor-link" href="#5.-Prompting,-briefly,-because-it-is-mostly-decoding-in-disguise">¶</a></h2><p>Week 6 measured this already and the result is worth restating here: on the same 200
+headlines, renaming the output labels from <code>fake_satirical</code>/<code>real_news</code> to
+<code>sarcastic</code>/<code>not_sarcastic</code> took refusals from about <strong>35% to 4%</strong>, with no change to the
+task, the data, or the examples. And asking which <em>publication</em> a headline came from beat
+asking whether it was <em>sarcastic</em> by several points.</p>
+<p>So the practical content of "prompt engineering" is less mysterious than the name suggests:</p>
+<ul>
+<li><strong>Name the task the way the data was actually annotated.</strong> <code>is_sarcastic</code> contained a
+publication, and saying so measurably helped.</li>
+<li><strong>Give examples.</strong> Few-shot eliminated refusals entirely in week 6.</li>
+<li><strong>Constrain the output</strong> so you can parse it. Schema-constrained output beats asking
+nicely and then writing a regex.</li>
+<li><strong>Then check what the decoding settings are</strong>, because the best prompt in the world is
+being sampled at some temperature you did not choose.</li>
+</ul>
+<hr/>
+<h2 id="6.-Letting-the-model-call-your-code">6. Letting the model call your code<a class="anchor-link" href="#6.-Letting-the-model-call-your-code">¶</a></h2><p>Everything so far was one call in, one block of text out. A model that can <strong>call
+functions</strong> is the same machinery with a loop around it, and it is the whole of what people
+mean by an agent.</p>
+<p>Three things make it work, and you own all three:</p>
+<ol>
+<li><strong>You declare what may be called</strong>, as JSON Schema.</li>
+<li><strong>You execute the call.</strong> The model returns a <em>request</em>; your code decides whether to
+honour it. Nothing the model emits runs itself.</li>
+<li><strong>There is a loop, so there is a stopping condition.</strong> It ends when the model replies
+without asking for a tool — or when it hits your turn cap, which exists because a model
+that never stops asking will bill you until a rate limit intervenes.</li>
+</ol>
+<p><code>tool_loop.py</code> is provided. <code>@tool</code> builds the schema from the function's own signature, so
+what the model is told cannot drift away from what actually runs.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:tools" id="cell-id=58c7be3d">
+<div class="input">
+<div class="prompt input_prompt">In [5]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">tool_loop</span><span class="w"> </span><span class="kn">import</span> <span class="n">tool</span><span class="p">,</span> <span class="n">run_loop</span>
+
+<span class="n">TABLE</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="p">{</span><span class="s2">"city"</span><span class="p">:</span> <span class="s2">"Madison"</span><span class="p">,</span>   <span class="s2">"pop"</span><span class="p">:</span> <span class="mi">269840</span><span class="p">,</span> <span class="s2">"state"</span><span class="p">:</span> <span class="s2">"WI"</span><span class="p">,</span> <span class="s2">"area_km2"</span><span class="p">:</span> <span class="mf">199.1</span><span class="p">},</span>
+    <span class="p">{</span><span class="s2">"city"</span><span class="p">:</span> <span class="s2">"Milwaukee"</span><span class="p">,</span> <span class="s2">"pop"</span><span class="p">:</span> <span class="mi">561385</span><span class="p">,</span> <span class="s2">"state"</span><span class="p">:</span> <span class="s2">"WI"</span><span class="p">,</span> <span class="s2">"area_km2"</span><span class="p">:</span> <span class="mf">251.7</span><span class="p">},</span>
+    <span class="p">{</span><span class="s2">"city"</span><span class="p">:</span> <span class="s2">"La Crosse"</span><span class="p">,</span> <span class="s2">"pop"</span><span class="p">:</span> <span class="mi">52680</span><span class="p">,</span>  <span class="s2">"state"</span><span class="p">:</span> <span class="s2">"WI"</span><span class="p">,</span> <span class="s2">"area_km2"</span><span class="p">:</span> <span class="mf">59.1</span><span class="p">},</span>
+    <span class="p">{</span><span class="s2">"city"</span><span class="p">:</span> <span class="s2">"Duluth"</span><span class="p">,</span>    <span class="s2">"pop"</span><span class="p">:</span> <span class="mi">86372</span><span class="p">,</span>  <span class="s2">"state"</span><span class="p">:</span> <span class="s2">"MN"</span><span class="p">,</span> <span class="s2">"area_km2"</span><span class="p">:</span> <span class="mf">222.4</span><span class="p">},</span>
+    <span class="p">{</span><span class="s2">"city"</span><span class="p">:</span> <span class="s2">"St Paul"</span><span class="p">,</span>   <span class="s2">"pop"</span><span class="p">:</span> <span class="mi">307193</span><span class="p">,</span> <span class="s2">"state"</span><span class="p">:</span> <span class="s2">"MN"</span><span class="p">,</span> <span class="s2">"area_km2"</span><span class="p">:</span> <span class="mf">134.6</span><span class="p">},</span>
+<span class="p">]</span>
+
+
+<span class="nd">@tool</span><span class="p">(</span><span class="s2">"How many rows the table has."</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">row_count</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"rows"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">TABLE</span><span class="p">)}</span>
+
+
+<span class="nd">@tool</span><span class="p">(</span><span class="s2">"Sum a numeric column over every row."</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">column_sum</span><span class="p">(</span><span class="n">column</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"column"</span><span class="p">:</span> <span class="n">column</span><span class="p">,</span> <span class="s2">"sum"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="n">column</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">TABLE</span><span class="p">)}</span>
+
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"the schema the model is shown, built from the signature:"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">column_sum</span><span class="o">.</span><span class="n">tool_schema</span><span class="p">[</span><span class="s2">"function"</span><span class="p">],</span> <span class="n">indent</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>the schema the model is shown, built from the signature:
+{
+ "name": "column_sum",
+ "description": "Sum a numeric column over every row.",
+ "parameters": {
+  "type": "object",
+  "properties": {
+   "column": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "column"
+  ]
+ }
+}
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=2b3cd9a0"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Now run it, with no tool for discovering what the columns are called. Watch what happens.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:loop" id="cell-id=8c655b91">
+<div class="input">
+<div class="prompt input_prompt">In [6]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">r</span> <span class="o">=</span> <span class="n">run_loop</span><span class="p">(</span><span class="s2">"What is the total population across all cities?"</span><span class="p">,</span>
+             <span class="p">[</span><span class="n">row_count</span><span class="p">,</span> <span class="n">column_sum</span><span class="p">],</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">summary</span><span class="p">())</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"answer:"</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">answer</span><span class="p">)</span>
+
+<span class="n">true_total</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">x</span><span class="p">[</span><span class="s2">"pop"</span><span class="p">]</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">TABLE</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">true total: </span><span class="si">{</span><span class="n">true_total</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="n">got_it</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">true_total</span><span class="p">)</span> <span class="ow">in</span> <span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">answer</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">","</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
+<span class="n">guesses</span> <span class="o">=</span> <span class="p">[</span><span class="n">a</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"column"</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">r</span><span class="o">.</span><span class="n">calls</span> <span class="k">if</span> <span class="n">n</span> <span class="o">==</span> <span class="s2">"column_sum"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">reached the right number: </span><span class="si">{</span><span class="n">got_it</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"column names it tried: </span><span class="si">{</span><span class="n">guesses</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"the column is actually called: 'pop'"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  turn 1: column_sum({'column': 'population'}) -&gt; {"error": "KeyError: 'population'"}
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  turn 2: row_count({}) -&gt; {"rows": 5}
+  turn 2: column_sum({'column': 'Population'}) -&gt; {"error": "KeyError: 'Population'"}
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  turn 3: column_sum({'column': 'city_population'}) -&gt; {"error": "KeyError: 'city_population'"}
+  turn 3: column_sum({'column': 'pop'}) -&gt; {"column": "pop", "sum": 1277470}
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>
+4 turns, 5 tool calls, $0.000582, 3.9s, stopped on its own
+answer: The total population across all cities is **1,277,470**. The table has 5 rows.
+
+I summed the `pop` column, since the column names `population` and `Population` didn't exist. I'm assuming `pop` holds city population, which seems likely but I haven't confirmed it.
+
+true total: 1277470
+
+reached the right number: True
+column names it tried: ['population', 'Population', 'city_population', 'pop']
+the column is actually called: 'pop'
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=5e24a6bc"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="Read-the-trace,-not-just-the-answer">Read the trace, not just the answer<a class="anchor-link" href="#Read-the-trace,-not-just-the-answer">¶</a></h3><p><strong>Your trace will not match the one printed above</strong>, and that is the first thing to notice.
+The model samples, so this cell has two outcomes and you may see either:</p>
+<ul>
+<li>it guesses <code>pop</code> and returns <strong>1277470</strong>, the right answer; or</li>
+<li>it never guesses <code>pop</code>, says so, and asks you for the column name.</li>
+</ul>
+<p>Both outcomes come from <strong>the same defect</strong>, which is the point. The column is called <code>pop</code>.
+Nothing told the model that, and it was given no way to find out — so it guessed, and it
+guessed plausible English first (<code>population</code>, <code>Population</code>, <code>city_population</code>). Whether a
+guess happens to land is luck, and a system whose correctness depends on that luck is one
+you cannot ship.</p>
+<p>Notice also what happened to the <code>KeyError</code>. It was handed back as the tool's <em>result</em>
+rather than raised, and the model used it — either to try again or to explain its failure
+honestly. Had <code>run_loop</code> let the exception propagate, the run would have died on turn one
+with a traceback and no explanation.</p>
+<p>Three things to take from the trace:</p>
+<ul>
+<li><strong>Give an agent a way to look before it reaches.</strong> A <code>column_names</code> tool removes the
+guessing entirely — and adding it is the first thing Activity 7 asks you to do, so you
+can measure the difference rather than take my word for it. Most agent failures are
+missing-tool failures.</li>
+<li><strong>Errors are information, not termination.</strong> Returning the error to the model is almost
+always better than raising.</li>
+<li><strong>Turns and calls are different numbers.</strong> A single turn can request several tools at
+once, and cost tracks calls.</li>
+</ul>
+<h3 id="What-it-costs">What it costs<a class="anchor-link" href="#What-it-costs">¶</a></h3><p>Measured over four tasks on this table: about <strong>$0.0003 per task</strong>, 3 turns and 2 tool
+calls on average, 0 malformed calls, and every run stopped on its own. For twenty students
+doing ten runs each, that is about <strong>six cents</strong>.</p>
+<p>Do not generalise that figure. Every turn re-sends the entire conversation including all
+previous tool output, so cost grows faster than linearly in turns, and these tools return a
+single number. A tool that returns a dataframe summary changes the arithmetic completely —
+which is why week 12 measures its own agent rather than trusting this one.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=8df969ec"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="What-the-activity-asks">What the activity asks<a class="anchor-link" href="#What-the-activity-asks">¶</a></h2><p>Activity 7 gives you the probe and the loop and asks three things:</p>
+<ol>
+<li><strong>Pick a decoding strategy for a stated purpose</strong> and defend it against the table —
+including saying which differences in that table you cannot claim.</li>
+<li><strong>Break something on purpose.</strong> Find a setting that scores well on the diversity metrics
+and is useless, then describe how you would catch it automatically.</li>
+<li><strong>Add a tool</strong> to the loop and measure what it changes about the model's behaviour, not
+just its answer.</li>
+</ol>
+<p>Three habits from this lesson:</p>
+<ol>
+<li><strong>A metric that can be maximised by nonsense is not a quality measure.</strong> Check what wins
+it before you trust it.</li>
+<li><strong>Measure over a length where the effect can happen.</strong> Zero at 80 tokens meant nothing.</li>
+<li><strong>Read the trace.</strong> A correct answer reached by guessing is a system that will be wrong
+next week.</li>
+</ol>
+</div>
+</div>
+</div>
+
+</main>
+<footer>
+<p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-20</p>
+</footer>
+</body>
+</html>

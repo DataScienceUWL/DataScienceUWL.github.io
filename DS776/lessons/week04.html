@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 4 — Working with Unstructured Text¶ | DS 776</title>
+<meta name="description" content="Working with unstructured text">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="../notebook.css">
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
+   <a href="index.html">Lessons</a></nav>
+<main id="main-content">
+
+<p class="course-info">Week 4</p>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=d9b4783b"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h1 id="Lesson-4-%E2%80%94-Working-with-Unstructured-Text">Lesson 4 — Working with Unstructured Text<a class="anchor-link" href="#Lesson-4-%E2%80%94-Working-with-Unstructured-Text">¶</a></h1><p><em>Reading ~30 min · video 8 min · this notebook ~2.5 hr · Activity 4 ~3 hr</em></p>
+<p>Every NLP tutorial starts with a clean dataset. Your job will not. It will start with a
+database column full of free-text comments, a folder of PDFs, or an export where somebody's
+spreadsheet turned <code>NA</code> into a date.</p>
+<p>This week is the unglamorous half of NLP: turning raw text into something a model can
+consume, and understanding what you destroyed on the way. <strong>Tokenization in particular is
+not a preprocessing detail — it determines what your model can and cannot represent</strong>, and
+it explains a surprising number of otherwise baffling failures.</p>
+<p><em>(This material was taught in DS 745 before that course was retired. It has not been
+covered anywhere in the program since, and everything in weeks 5–12 depends on it.)</em></p>
+<h3 id="Before-you-start">Before you start<a class="anchor-link" href="#Before-you-start">¶</a></h3><ul>
+<li>Hugging Face LLM Course, <a href="https://huggingface.co/learn/llm-course/en/chapter6/1">Chapter 6 — The Tokenizers library</a> (sections 1–5)</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=df80bb79">
+<div class="input">
+<div class="prompt input_prompt">In [1]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">re</span><span class="o">,</span><span class="w"> </span><span class="nn">unicodedata</span><span class="o">,</span><span class="w"> </span><span class="nn">collections</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">transformers</span><span class="w"> </span><span class="kn">import</span> <span class="n">AutoTokenizer</span>
+
+<span class="n">pd</span><span class="o">.</span><span class="n">set_option</span><span class="p">(</span><span class="s2">"display.max_colwidth"</span><span class="p">,</span> <span class="mi">70</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=eed80052"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="1.-Text-is-not-a-string">1. Text is not a string<a class="anchor-link" href="#1.-Text-is-not-a-string">¶</a></h2><p>Here is a small batch of support tickets of the kind you actually receive. Every problem
+in it is one I have seen in real data.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=1ef20c66">
+<div class="input">
+<div class="prompt input_prompt">In [2]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">raw</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">"Can't log in to the  portal — says 'account locked'. Ticket #4821, urgent!!!"</span><span class="p">,</span>
+    <span class="s2">"RE: RE: FW: printer on 3rd floor is jammed again</span><span class="se">\n\n</span><span class="s2">--</span><span class="se">\n</span><span class="s2">Sent from my iPhone"</span><span class="p">,</span>
+    <span class="s2">"VPN keeps dropping every ~10 min. Started Tues 3/4. Contact: j.doe@example.com"</span><span class="p">,</span>
+    <span class="s2">"cant access shared drive"</span><span class="p">,</span>
+    <span class="s2">"   "</span><span class="p">,</span>
+    <span class="s2">"Ticket #4821 — DUPLICATE, please close"</span><span class="p">,</span>
+    <span class="s2">"Café wifi password reset needed — naïve to ask?  🙂"</span><span class="p">,</span>
+    <span class="s2">"&lt;p&gt;Monitor flickers when I plug in the &lt;b&gt;dock&lt;/b&gt;.&lt;/p&gt;"</span><span class="p">,</span>
+<span class="p">]</span>
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"text"</span><span class="p">:</span> <span class="n">raw</span><span class="p">})</span>
+<span class="n">df</span><span class="p">[</span><span class="s2">"chars"</span><span class="p">]</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">text</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">len</span><span class="p">()</span>
+<span class="n">df</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt output_prompt">Out[2]:</div>
+<div class="output_html rendered_html output_subarea output_execute_result"><div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>text</th>
+<th>chars</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>Can't log in to the  portal — says 'account locked'. Ticket #4821,...</td>
+<td>76</td>
+</tr>
+<tr>
+<th>1</th>
+<td>RE: RE: FW: printer on 3rd floor is jammed again\n\n--\nSent from ...</td>
+<td>72</td>
+</tr>
+<tr>
+<th>2</th>
+<td>VPN keeps dropping every ~10 min. Started Tues 3/4. Contact: j.doe...</td>
+<td>78</td>
+</tr>
+<tr>
+<th>3</th>
+<td>cant access shared drive</td>
+<td>24</td>
+</tr>
+<tr>
+<th>4</th>
+<td></td>
+<td>3</td>
+</tr>
+<tr>
+<th>5</th>
+<td>Ticket #4821 — DUPLICATE, please close</td>
+<td>38</td>
+</tr>
+<tr>
+<th>6</th>
+<td>Café wifi password reset needed — naïve to ask?  🙂</td>
+<td>50</td>
+</tr>
+<tr>
+<th>7</th>
+<td>&lt;p&gt;Monitor flickers when I plug in the &lt;b&gt;dock&lt;/b&gt;.&lt;/p&gt;</td>
+<td>55</td>
+</tr>
+</tbody>
+</table>
+</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=35ed8a15"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Seven problems, in order of how much trouble they cause:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>problem</th>
+<th>why it matters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>empty / whitespace-only rows</strong></td>
+<td>they become empty tensors and silently skew averages</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>duplicates</strong></td>
+<td>inflate your training set and leak between train and test</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>HTML markup</strong></td>
+<td>the model learns <code>&lt;b&gt;</code> is a feature</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>email signatures and quoted replies</strong></td>
+<td>boilerplate that's identical across classes</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>unicode variants</strong> (<code>café</code> vs <code>cafe\u0301</code>)</td>
+<td>two strings that look identical, hash differently</td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong>irregular whitespace</strong></td>
+<td><code>"the  portal"</code> and <code>"the portal"</code> tokenize differently</td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong>PII</strong> (emails, names)</td>
+<td>a compliance problem before it's a modelling one</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=4b73fe8f"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="2.-Normalize-before-you-do-anything-else">2. Normalize before you do anything else<a class="anchor-link" href="#2.-Normalize-before-you-do-anything-else">¶</a></h2><p>Normalization means making strings that <em>mean</em> the same thing <em>be</em> the same thing. The
+canonical trap is unicode: <code>é</code> can be one codepoint or two.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=9be0d2f5">
+<div class="input">
+<div class="prompt input_prompt">In [3]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">a</span> <span class="o">=</span> <span class="s2">"café"</span>                      <span class="c1"># single codepoint é</span>
+<span class="n">b</span> <span class="o">=</span> <span class="s2">"cafe</span><span class="se">\u0301</span><span class="s2">"</span>                <span class="c1"># e + combining acute</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"look identical: </span><span class="si">{</span><span class="n">a</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">b</span><span class="si">}</span><span class="s2">   lengths: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">a</span><span class="p">)</span><span class="si">}</span><span class="s2"> vs </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">b</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"after NFC:      </span><span class="si">{</span><span class="n">unicodedata</span><span class="o">.</span><span class="n">normalize</span><span class="p">(</span><span class="s1">'NFC'</span><span class="p">,</span><span class="w"> </span><span class="n">a</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">unicodedata</span><span class="o">.</span><span class="n">normalize</span><span class="p">(</span><span class="s1">'NFC'</span><span class="p">,</span><span class="w"> </span><span class="n">b</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>look identical: False   lengths: 4 vs 5
+after NFC:      True
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=1979cf98">
+<div class="input">
+<div class="prompt input_prompt">In [4]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">clean</span><span class="p">(</span><span class="n">s</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="n">s</span> <span class="o">=</span> <span class="n">unicodedata</span><span class="o">.</span><span class="n">normalize</span><span class="p">(</span><span class="s2">"NFC"</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span>          <span class="c1"># unify unicode forms</span>
+    <span class="n">s</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"&lt;[^&gt;]+&gt;"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span>               <span class="c1"># strip HTML tags</span>
+    <span class="n">s</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\n--\s*\nSent from.*"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">flags</span><span class="o">=</span><span class="n">re</span><span class="o">.</span><span class="n">S</span> <span class="o">|</span> <span class="n">re</span><span class="o">.</span><span class="n">I</span><span class="p">)</span>   <span class="c1"># signature</span>
+    <span class="n">s</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"^((RE|FW):\s*)+"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">flags</span><span class="o">=</span><span class="n">re</span><span class="o">.</span><span class="n">I</span><span class="p">)</span>                <span class="c1"># reply prefixes</span>
+    <span class="n">s</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\s+"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span>                   <span class="c1"># collapse all whitespace</span>
+    <span class="k">return</span> <span class="n">s</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+
+<span class="n">df</span><span class="p">[</span><span class="s2">"clean"</span><span class="p">]</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">text</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">clean</span><span class="p">)</span>
+<span class="n">df</span><span class="p">[[</span><span class="s2">"text"</span><span class="p">,</span> <span class="s2">"clean"</span><span class="p">]]</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt output_prompt">Out[4]:</div>
+<div class="output_html rendered_html output_subarea output_execute_result"><div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>text</th>
+<th>clean</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>Can't log in to the  portal — says 'account locked'. Ticket #4821,...</td>
+<td>Can't log in to the portal — says 'account locked'. Ticket #4821, ...</td>
+</tr>
+<tr>
+<th>1</th>
+<td>RE: RE: FW: printer on 3rd floor is jammed again\n\n--\nSent from ...</td>
+<td>printer on 3rd floor is jammed again</td>
+</tr>
+<tr>
+<th>2</th>
+<td>VPN keeps dropping every ~10 min. Started Tues 3/4. Contact: j.doe...</td>
+<td>VPN keeps dropping every ~10 min. Started Tues 3/4. Contact: j.doe...</td>
+</tr>
+<tr>
+<th>3</th>
+<td>cant access shared drive</td>
+<td>cant access shared drive</td>
+</tr>
+<tr>
+<th>4</th>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<th>5</th>
+<td>Ticket #4821 — DUPLICATE, please close</td>
+<td>Ticket #4821 — DUPLICATE, please close</td>
+</tr>
+<tr>
+<th>6</th>
+<td>Café wifi password reset needed — naïve to ask?  🙂</td>
+<td>Café wifi password reset needed — naïve to ask? 🙂</td>
+</tr>
+<tr>
+<th>7</th>
+<td>&lt;p&gt;Monitor flickers when I plug in the &lt;b&gt;dock&lt;/b&gt;.&lt;/p&gt;</td>
+<td>Monitor flickers when I plug in the dock .</td>
+</tr>
+</tbody>
+</table>
+</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=b925fe07"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Order matters.</strong> Collapsing whitespace before stripping signatures would destroy the
+<code>\n--\n</code> marker the signature rule depends on. Cleaning pipelines are sequences, not sets.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=5684ee16"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="3.-Regex,-for-extraction-and-for-redaction">3. Regex, for extraction and for redaction<a class="anchor-link" href="#3.-Regex,-for-extraction-and-for-redaction">¶</a></h2><p>Two jobs: pulling structured fields <em>out</em> of text, and removing things that shouldn't be
+in it.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=defa1005">
+<div class="input">
+<div class="prompt input_prompt">In [5]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">TICKET</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"#(\d{3,6})"</span><span class="p">)</span>
+<span class="n">EMAIL</span>  <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\b[\w.+-]+@[\w-]+\.[\w.]+\b"</span><span class="p">)</span>
+<span class="n">DATE</span>   <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b"</span><span class="p">)</span>
+
+<span class="n">df</span><span class="p">[</span><span class="s2">"ticket"</span><span class="p">]</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">clean</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">extract</span><span class="p">(</span><span class="n">TICKET</span><span class="p">)</span>
+<span class="n">df</span><span class="p">[</span><span class="s2">"email"</span><span class="p">]</span>  <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">clean</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="n">EMAIL</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="n">s</span><span class="p">))</span>
+<span class="n">df</span><span class="p">[</span><span class="s2">"dates"</span><span class="p">]</span>  <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">clean</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="n">DATE</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="n">s</span><span class="p">))</span>
+<span class="n">df</span><span class="p">[</span><span class="s2">"redacted"</span><span class="p">]</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">clean</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="n">EMAIL</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="s2">"[EMAIL]"</span><span class="p">,</span> <span class="n">s</span><span class="p">))</span>
+<span class="n">df</span><span class="p">[[</span><span class="s2">"clean"</span><span class="p">,</span> <span class="s2">"ticket"</span><span class="p">,</span> <span class="s2">"email"</span><span class="p">,</span> <span class="s2">"dates"</span><span class="p">]]</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt output_prompt">Out[5]:</div>
+<div class="output_html rendered_html output_subarea output_execute_result"><div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>clean</th>
+<th>ticket</th>
+<th>email</th>
+<th>dates</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>Can't log in to the portal — says 'account locked'. Ticket #4821, ...</td>
+<td>4821</td>
+<td>[]</td>
+<td>[]</td>
+</tr>
+<tr>
+<th>1</th>
+<td>printer on 3rd floor is jammed again</td>
+<td>NaN</td>
+<td>[]</td>
+<td>[]</td>
+</tr>
+<tr>
+<th>2</th>
+<td>VPN keeps dropping every ~10 min. Started Tues 3/4. Contact: j.doe...</td>
+<td>NaN</td>
+<td>[j.doe@example.com]</td>
+<td>[3/4]</td>
+</tr>
+<tr>
+<th>3</th>
+<td>cant access shared drive</td>
+<td>NaN</td>
+<td>[]</td>
+<td>[]</td>
+</tr>
+<tr>
+<th>4</th>
+<td></td>
+<td>NaN</td>
+<td>[]</td>
+<td>[]</td>
+</tr>
+<tr>
+<th>5</th>
+<td>Ticket #4821 — DUPLICATE, please close</td>
+<td>4821</td>
+<td>[]</td>
+<td>[]</td>
+</tr>
+<tr>
+<th>6</th>
+<td>Café wifi password reset needed — naïve to ask? 🙂</td>
+<td>NaN</td>
+<td>[]</td>
+<td>[]</td>
+</tr>
+<tr>
+<th>7</th>
+<td>Monitor flickers when I plug in the dock .</td>
+<td>NaN</td>
+<td>[]</td>
+<td>[]</td>
+</tr>
+</tbody>
+</table>
+</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=400d1494"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>A warning worth more than the regex. When I built a grader for another course, the
+pseudonymizer used <code>\bNAME\b</code> to redact student names — and it <strong>silently failed on every
+Canvas filename</strong>, because <code>\b</code> treats <code>_</code> as a word character, so <code>\bUndlin\b</code> never
+matches inside <code>D.Undlin_ProjOne.Rmd</code>.</p>
+<p>The lesson generalizes: <code>\b</code> is about <em>word characters</em>, and <code>_</code> is one of them. When you
+need a real word edge, use lookarounds.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=7b46ae53">
+<div class="input">
+<div class="prompt input_prompt">In [6]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">name</span> <span class="o">=</span> <span class="s2">"Undlin"</span>
+<span class="n">fname</span> <span class="o">=</span> <span class="s2">"D.Undlin_ProjOne_Prelim1.Rmd"</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"with </span><span class="se">\\</span><span class="s2">b      :"</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">rf</span><span class="s2">"\b</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">\b"</span><span class="p">,</span> <span class="s2">"[REDACTED]"</span><span class="p">,</span> <span class="n">fname</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"with lookaround:"</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">rf</span><span class="s2">"(?&lt;![A-Za-z])</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">(?![A-Za-z])"</span><span class="p">,</span> <span class="s2">"[REDACTED]"</span><span class="p">,</span> <span class="n">fname</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>with \b      : D.Undlin_ProjOne_Prelim1.Rmd
+with lookaround: D.[REDACTED]_ProjOne_Prelim1.Rmd
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=277303d1"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="4.-Deduplicate-and-drop-the-empties">4. Deduplicate and drop the empties<a class="anchor-link" href="#4.-Deduplicate-and-drop-the-empties">¶</a></h2><p>Both are one-liners, and both are skipped more often than you'd believe. Duplicates across
+a train/test split are the most common cause of a model that scores brilliantly and then
+fails in production.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=c739f2ae">
+<div class="input">
+<div class="prompt input_prompt">In [7]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">before</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="p">)</span>
+<span class="n">kept</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="n">df</span><span class="o">.</span><span class="n">clean</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">len</span><span class="p">()</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+<span class="n">kept</span><span class="p">[</span><span class="s2">"key"</span><span class="p">]</span> <span class="o">=</span> <span class="n">kept</span><span class="o">.</span><span class="n">clean</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+<span class="n">kept</span> <span class="o">=</span> <span class="n">kept</span><span class="o">.</span><span class="n">drop_duplicates</span><span class="p">(</span><span class="n">subset</span><span class="o">=</span><span class="s2">"key"</span><span class="p">)</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="s2">"key"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">before</span><span class="si">}</span><span class="s2"> rows -&gt; </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">kept</span><span class="p">)</span><span class="si">}</span><span class="s2"> after dropping empties and near-duplicates"</span><span class="p">)</span>
+<span class="n">kept</span><span class="p">[[</span><span class="s2">"clean"</span><span class="p">]]</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>8 rows -&gt; 7 after dropping empties and near-duplicates
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt output_prompt">Out[7]:</div>
+<div class="output_html rendered_html output_subarea output_execute_result"><div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>clean</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>Can't log in to the portal — says 'account locked'. Ticket #4821, ...</td>
+</tr>
+<tr>
+<th>1</th>
+<td>printer on 3rd floor is jammed again</td>
+</tr>
+<tr>
+<th>2</th>
+<td>VPN keeps dropping every ~10 min. Started Tues 3/4. Contact: j.doe...</td>
+</tr>
+<tr>
+<th>3</th>
+<td>cant access shared drive</td>
+</tr>
+<tr>
+<th>5</th>
+<td>Ticket #4821 — DUPLICATE, please close</td>
+</tr>
+<tr>
+<th>6</th>
+<td>Café wifi password reset needed — naïve to ask? 🙂</td>
+</tr>
+<tr>
+<th>7</th>
+<td>Monitor flickers when I plug in the dock .</td>
+</tr>
+</tbody>
+</table>
+</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=2359c369"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<blockquote>
+<p><strong>Predict before you run.</strong> You're about to tokenize these tickets with DistilBERT's
+tokenizer. The word <code>"portal"</code> is common English; the word <code>"VPN"</code> is an acronym.</p>
+<p>How many tokens do you expect each to become?</p>
+</blockquote>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=d3ae8509"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Q4.1</strong> — How many tokens for <code>portal</code> and for <code>VPN</code>? Why might they differ?</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered celltag_answer:Q4.1" id="cell-id=7c481cf6"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>[Q4.1]</p>
+<p><em>your answer here</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=5d01920c"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="5.-Tokenization">5. Tokenization<a class="anchor-link" href="#5.-Tokenization">¶</a></h2><p>A model does not see text. It sees integers. The tokenizer is the map between them, and it
+was fixed when the model was pretrained — <strong>you do not get to choose it.</strong></p>
+<p>Modern tokenizers are <em>subword</em>: common words get one token, rare words get split into
+pieces. That's a deliberate compromise. A word-level vocabulary would need millions of
+entries and still fail on anything unseen; a character-level one makes sequences far too
+long. Subword gets a fixed vocabulary (~30k for BERT) that can still spell anything.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=e80e3761">
+<div class="input">
+<div class="prompt input_prompt">In [8]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">tok</span> <span class="o">=</span> <span class="n">AutoTokenizer</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="s2">"distilbert-base-uncased"</span><span class="p">)</span>
+
+<span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"portal"</span><span class="p">,</span> <span class="s2">"VPN"</span><span class="p">,</span> <span class="s2">"flickers"</span><span class="p">,</span> <span class="s2">"naïve"</span><span class="p">,</span> <span class="s2">"antidisestablishmentarianism"</span><span class="p">,</span> <span class="s2">"4821"</span><span class="p">]:</span>
+    <span class="n">pieces</span> <span class="o">=</span> <span class="n">tok</span><span class="o">.</span><span class="n">tokenize</span><span class="p">(</span><span class="n">word</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">word</span><span class="si">:</span><span class="s2">32s</span><span class="si">}</span><span class="s2"> -&gt; </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">pieces</span><span class="p">)</span><span class="si">:</span><span class="s2">2d</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">pieces</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>portal                           -&gt;  1  ['portal']
+VPN                              -&gt;  2  ['vp', '##n']
+flickers                         -&gt;  2  ['flicker', '##s']
+naïve                            -&gt;  1  ['naive']
+antidisestablishmentarianism     -&gt;  8  ['anti', '##dis', '##est', '##ab', '##lish', '##ment', '##arian', '##ism']
+4821                             -&gt;  2  ['48', '##21']
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=4db052c1"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>The <code>##</code> prefix means "continues the previous token." Common words survive whole; rare ones
+shatter.</p>
+<p>This has direct consequences you will meet again:</p>
+<ul>
+<li><strong>Domain jargon is expensive.</strong> A medical or legal corpus full of out-of-vocabulary terms
+burns tokens, which costs money on API models and context length on all of them.</li>
+<li><strong>Numbers tokenize badly.</strong> <code>4821</code> is not one symbol to the model.</li>
+<li><strong>Token count ≠ word count.</strong> Budget by tokens, always.</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=68555fb0">
+<div class="input">
+<div class="prompt input_prompt">In [9]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">enc</span> <span class="o">=</span> <span class="n">tok</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">kept</span><span class="o">.</span><span class="n">clean</span><span class="p">),</span> <span class="n">padding</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">truncation</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span> <span class="n">return_tensors</span><span class="o">=</span><span class="s2">"pt"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">v</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">enc</span><span class="o">.</span><span class="n">items</span><span class="p">()})</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">first ticket, round-tripped:"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">" "</span><span class="p">,</span> <span class="n">kept</span><span class="o">.</span><span class="n">clean</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">" "</span><span class="p">,</span> <span class="n">tok</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">enc</span><span class="p">[</span><span class="s2">"input_ids"</span><span class="p">][</span><span class="mi">0</span><span class="p">],</span> <span class="n">skip_special_tokens</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>{'input_ids': (7, 27), 'attention_mask': (7, 27)}
+
+first ticket, round-tripped:
+  Can't log in to the portal — says 'account locked'. Ticket #4821, urgent!!!
+  [CLS] can ' t log in to the portal — says ' account locked '. ticket # 4821, urgent!!! [SEP] [PAD]
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=2d10cfc4"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Three things to notice in that round-trip: <code>[CLS]</code> and <code>[SEP]</code> were added, the text was
+lowercased (this is an <em>uncased</em> tokenizer), and <code>[PAD]</code> filled the shorter sequences so the
+batch is rectangular. <code>attention_mask</code> is what tells the model which positions are padding
+and should be ignored.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=faa6ef7a">
+<div class="input">
+<div class="prompt input_prompt">In [10]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">lengths</span> <span class="o">=</span> <span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">tok</span><span class="o">.</span><span class="n">tokenize</span><span class="p">(</span><span class="n">t</span><span class="p">))</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">kept</span><span class="o">.</span><span class="n">clean</span><span class="p">]</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">figure</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">5.5</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">bar</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">lengths</span><span class="p">)),</span> <span class="n">lengths</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"ticket"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"tokens"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">title</span><span class="p">(</span><span class="s2">"token count per ticket"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">tight_layout</span><span class="p">();</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"mean </span><span class="si">{</span><span class="nb">sum</span><span class="p">(</span><span class="n">lengths</span><span class="p">)</span><span class="o">/</span><span class="nb">len</span><span class="p">(</span><span class="n">lengths</span><span class="p">)</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> tokens, max </span><span class="si">{</span><span class="nb">max</span><span class="p">(</span><span class="n">lengths</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_png output_subarea">
+<img alt="No description has been provided for this image" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAhwAAAEiCAYAAACyZgs8AAAAOnRFWHRTb2Z0d2FyZQBNYXRwbG90bGliIHZlcnNpb24zLjEwLjYsIGh0dHBzOi8vbWF0cGxvdGxpYi5vcmcvq6yFwwAAAAlwSFlzAAAPYQAAD2EBqD+naQAAKdxJREFUeJzt3XtYVXWi//HPRmSLykUUBBKRNG8QWKJmpFJeEBnzdjLNOQfN6YqlmdWxOinpDFan0so0p0k9M1o6eTvVqHkBDFMrDc0mTR1NTcUwAcHcGqzfH/7cxx2gbN2Lhfh+Pc9+Hvd3rb3WZ61x2h/XbdsMwzAEAABgIi+rAwAAgNqPwgEAAExH4QAAAKajcAAAANNROAAAgOkoHAAAwHQUDgAAYDoKBwAAMB2FAwAAmI7CAVSjFi1a6He/+53VMVDNsrKyZLPZlJWV5dbnRo4cqYYNG5oTCqhmFA6gij7//HNNnjxZBQUFVke5LlyL+/vtt9/WvHnzrI5RoSNHjmjy5MnKzc21OgquUxQOoIo+//xzpaenX1NfgNeya3F/V1Y4unfvrl9++UXdu3ev/lD/35EjR5Senk7hgGUoHABQRWVlZTpz5ozbn/Py8lK9evXk5cV/cnH94m8/UAWTJ0/WU089JUmKioqSzWaTzWbTgQMHJEm//vqrpkyZopYtW8put6tFixZ69tln5XA4Lrvs+fPny9vb27l8SdqyZYv69u2rgIAA1a9fXz169NDGjRvLZbLZbNq7d69GjhypwMBABQQEaNSoUTp9+nSVtmvLli3q16+fGjVqpAYNGig2NlYzZsxwmWf9+vXq1q2bGjRooMDAQA0YMEDfffedyzwjR45UixYtyi3/QsaL2Ww2jRkzRsuXL1dMTIzsdruio6O1atUql89dan9XJDExUTExMdq6datuv/12+fr6KioqSrNnzy43r8Ph0KRJk9SqVSvZ7XZFRETo6aefLve/14WsCxYsUHR0tOx2u0vOi7Vo0ULffvutsrOznXkTExMlVX4NR1X2/2/l5uYqODhYiYmJKi4uliT9+OOPuv/++9W0aVPn/nzvvfecn8nKylKnTp0kSaNGjXLmq6mnf1A7eVsdALgWDB48WN9//73ef/99vf7662rSpIkkKTg4WJL0hz/8QfPnz9e//du/6cknn9SWLVuUkZGh7777TsuWLat0uXPmzNHDDz+sZ599VlOnTpV0/gs+OTlZHTt21KRJk+Tl5aW5c+fqrrvu0meffabOnTu7LGPo0KGKiopSRkaGtm3bpnfffVchISF66aWXLrlNa9as0e9+9zuFhYVp7NixCg0N1XfffaePP/5YY8eOlSStXbtWycnJuvHGGzV58mT98ssvevPNN5WQkKBt27ZVWDKqIicnR0uXLtWjjz4qPz8/vfHGGxoyZIgOHjyoxo0bX3Z/V+bkyZPq16+fhg4dquHDh2vx4sV65JFH5OPjo/vvv1/S+aMUd999t3JycvTggw+qXbt2+uabb/T666/r+++/1/Lly12WuX79ei1evFhjxoxRkyZNKt3m6dOn67HHHlPDhg313HPPSZKaNm1aadaq7P/f+vLLL5WUlKT4+HitWLFCvr6+ysvL02233eYsR8HBwVq5cqVGjx6toqIijRs3Tu3atdOLL76oF154QQ8++KC6desmSbr99tsvuT8BjzIAVMkrr7xiSDL279/vMp6bm2tIMv7whz+4jE+YMMGQZKxfv945FhkZaaSkpBiGYRgzZswwbDabMWXKFOf0srIy46abbjKSkpKMsrIy5/jp06eNqKgoo3fv3s6xSZMmGZKM+++/32W9gwYNMho3bnzJbfn111+NqKgoIzIy0jh58qTLtIvX26FDByMkJMQ4ceKEc2z79u2Gl5eX8R//8R/OsdTUVCMyMrLcei5kvJgkw8fHx9i7d6/LMiUZb775pnOssv1dmR49ehiSjFdffdU55nA4nNtw9uxZwzAM469//avh5eVlfPbZZy6fnz17tiHJ2Lhxo0tWLy8v49tvv61ShujoaKNHjx7lxjMzMw1JRmZmpmEYVd//qampRoMGDQzDMIycnBzD39/fSElJMc6cOeOcZ/To0UZYWJiRn5/vspxhw4YZAQEBxunTpw3DMIwvv/zSkGTMnTu3StsCeBqnVICr9I9//EOSNH78eJfxJ598UpL0ySeflPvMyy+/rLFjx+qll17S888/7xzPzc3Vnj17dN999+nEiRPKz89Xfn6+SkpK1LNnT23YsEFlZWUuy3r44Ydd3nfr1k0nTpxQUVFRpZm//vpr7d+/X+PGjVNgYKDLtAunQI4eParc3FyNHDlSQUFBzumxsbHq3bu3c7uvRK9evdSyZUuXZfr7++tf//rXFS9Tkry9vfXQQw853/v4+Oihhx7S8ePHtXXrVknS3//+d7Vr105t27Z17t/8/HzdddddkqTMzEyXZfbo0UPt27e/qly/VZX9f7HMzEwlJSWpZ8+eWrp0qex2uyTJMAwtWbJE/fv3l2EYLtuTlJSkwsJCbdu2zaPZgSvFKRXgKv3www/y8vJSq1atXMZDQ0MVGBioH374wWU8Oztbn3zyiZ555hmX6zYkac+ePZKk1NTUStdXWFioRo0aOd83b97cZfqFaSdPnpS/v3+Fy9i3b58kKSYm5pLbJUlt2rQpN61du3ZavXq1SkpK1KBBg0qXUZnfZr6Q++TJk24v62Lh4eHl8rRu3VqSdODAAd12223as2ePvvvuu0pPzxw/ftzlfVRU1FVlqkhV9v8FZ86cUUpKijp27KjFixfL2/v//rP9008/qaCgQHPmzNGcOXMq/PxvtwewCoUD8JCK/mVakejoaBUUFOivf/2rHnroIZcvtAtHL1555RV16NChws//9kFQderUqXA+wzCqlMcTKtv20tLSCsetzFxWVqabb75Zr732WoXTIyIiXN77+vqanulS7Ha7+vXrpxUrVmjVqlUuD4678Pfl97//faUlNTY2tlpyApdD4QCqqLIv1cjISJWVlWnPnj1q166dczwvL08FBQWKjIx0mb9Jkyb68MMPdccdd6hnz57KyclReHi4JDlPM/j7+6tXr14mbcn/rWfnzp2VrudC7t27d5ebtmvXLjVp0sR5NKFRo0YVPi/jt0d33FHVAnexI0eOlDvq8v3330uS82LPli1bavv27erZs+cVreNSqrq8quz/i5e5YMECDRgwQPfcc49WrlzpvPslODhYfn5+Ki0trdJyACtxDQdQRRe+xH77xdqvXz9J5+9SuNiFf0GnpKSUW1azZs20du1a/fLLL+rdu7dOnDghSerYsaNatmyp//7v/3be8nixn3766Wo3Q5J06623KioqStOnTy+3PReOMoSFhalDhw6aP3++yzw7d+7Up59+6txu6fwXaGFhoXbs2OEcO3r06CXv0Lmcyvb3pfz666965513nO/Pnj2rd955R8HBwerYsaOk83f1/Pjjj/rzn/9c7vO//PKLSkpKripzVfJWZf9fzMfHR0uXLlWnTp3Uv39/ffHFF5LOHykaMmSIlixZop07d5b73MV/X65kfwKexBEOoIoufGE999xzGjZsmOrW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cDz66KPq3LmzDh06pN69e8vL6/xBkhtvvNHtazguZ9iwYc4/33zzzYqNjVXLli2VlZWlnj17VviZjIwMpaenezQHAAC4Old0W2x8fLwGDRqkhg0bOsdSUlKUkJDgsWAVufHGG9WkSRPt3bu30nkmTpyowsJC5+vQoUOmZgIAAJfn9hGO0tJSzZs3T+vWrdPx48dVVlbmMn39+vUeC/dbhw8f1okTJxQWFlbpPHa7XXa73bQMAADAfW4XjrFjx2revHlKSUlRTEyMbDbbFa+8uLjY5WjF/v37lZubq6CgIAUFBSk9PV1DhgxRaGio9u3bp6efflqtWrVSUlLSFa8TAABUP7cLxwcffKDFixerX79+V73yr776Snfeeafz/fjx4yVJqampmjVrlnbs2KH58+eroKBA4eHh6tOnj6ZMmcIRDAAArjFuFw4fHx+1atXKIytPTEyUYRiVTl+9erVH1gMAAKzl9kWjTz75pGbMmHHJogAAAHAxt49w5OTkKDMzUytXrlR0dLTq1q3rMn3p0qUeCwcAAGoHtwtHYGCgBg0aZEYWAABQS7ldOObOnWtGDgAAUItd0YO/fv31V61du1bvvPOOTp06JUk6cuSIiouLPRoOAADUDm4f4fjhhx/Ut29fHTx4UA6HQ71795afn59eeuklORwOzZ4924ycAADgGub2EY6xY8cqPj5eJ0+elK+vr3N80KBBWrdunUfDAQCA2sHtIxyfffaZPv/8c/n4+LiMt2jRQj/++KPHggEAgNrD7SMcZWVlKi0tLTd++PBh+fn5eSQUAACoXdwuHH369NH06dOd7202m4qLizVp0iSPPO4cAADUPm6fUnn11VeVlJSk9u3b68yZM7rvvvu0Z88eNWnSRO+//74ZGQEAwDXO7cLRrFkzbd++XYsWLdL27dtVXFys0aNHa8SIES4XkQIAAFzgduF4//33NXz4cI0YMUIjRoxwmfbUU0/plVde8Vg4AABQO7h9DccjjzyilStXlht/4okn9Le//c0joQAAQO3iduFYsGCBhg8frpycHOfYY489psWLFyszM9Oj4QAAQO3gduFISUnR22+/rbvvvltbt27Vo48+qqVLlyozM1Nt27Y1IyMAALjGuX0NhyTdd999KigoUEJCgoKDg5Wdna1WrVp5OhsAAKglqlQ4xo8fX+F4cHCwbr31Vr399tvOsddee80zyQAANUaL//zE6ggecWBaitURrltVKhxff/11heOtWrVSUVGRc7rNZvNcMgAAUGtUqXBwMSgAALgabl80erHDhw/r8OHDnsoCAABqqSv68bYXX3xRAQEBioyMVGRkpAIDAzVlyhSVlZWZkREAAFzj3L5L5bnnntNf/vIXTZs2TQkJCZKknJwcTZ48WWfOnNEf//hHj4cEAADXNrcLx/z58/Xuu+/q7rvvdo7Fxsbqhhtu0KOPPkrhAAAA5bh9SuXnn3+u8AFfbdu21c8//+yRUAAAoHZxu3DExcXprbfeKjf+1ltvKS4uziOhAABA7eL2KZWXX35ZKSkpWrt2rbp27SpJ2rRpkw4dOqR//OMfHg8IAACufW4f4YiKitL333+vQYMGqaCgQAUFBRo8eLB2796tyMhIMzICAIBr3BUVDm9vb/3xj3/UkiVLtGTJEk2dOlV2u11RUVFuLWvDhg3q37+/wsPDZbPZtHz5cpfphmHohRdeUFhYmHx9fdWrVy/t2bPH3cgAAMBibhcOwzAqHC8uLla9evXcWlZJSYni4uI0c+bMCqe//PLLeuONNzR79mxt2bJFDRo0UFJSks6cOeNubAAAYKEqX8Nx4QfcbDabXnjhBdWvX985rbS0VFu2bFGHDh3cWnlycrKSk5MrnGYYhqZPn67nn39eAwYMkCT9z//8j5o2barly5dr2LBhbq0LAABYp8qF48IPtBmGoW+++UY+Pj7OaT4+PoqLi9OECRM8Fmz//v06duyYevXq5RwLCAhQly5dtGnTJgoHAADXkCoXjgs/4DZq1CjNmDFD/v7+poWSpGPHjkmSmjZt6jLetGlT57SKOBwOORwO5/uioiJzAgIAgCpz+7bYuXPnmpHDYzIyMpSenm51DABALdHiPz+xOoJHHJiWYun6r+rXYs0UGhoqScrLy3MZz8vLc06ryMSJE1VYWOh8HTp0yNScAADg8mps4YiKilJoaKjWrVvnHCsqKtKWLVucDxyriN1ul7+/v8sLAABYy+1TKp5UXFysvXv3Ot/v379fubm5CgoKUvPmzTVu3DhNnTpVN910k6KiovRf//VfCg8P18CBA60LDQAA3GZp4fjqq6905513Ot9fuPU2NTVV8+bN09NPP62SkhI9+OCDKigo0B133KFVq1a5/bwPAABgLUsLR2JiYqUPEpPOP/PjxRdf1IsvvliNqQAAgKfV2Gs4AABA7UHhAAAAprP0lAoAXCtqy7MYJOufx4DrE0c4AACA6SgcAADAdBQOAABgOgoHAAAwHYUDAACYjsIBAABMR+EAAACmo3AAAADTUTgAAIDpKBwAAMB0FA4AAGA6CgcAADAdhQMAAJiOwgEAAEzHz9PjitSWn+rmZ7oBoHpwhAMAAJiOwgEAAExH4QAAAKajcAAAANNROAAAgOkoHAAAwHQUDgAAYDoKBwAAMB2FAwAAmI7CAQAATFejC8fkyZNls9lcXm3btrU6FgAAcFON/y2V6OhorV271vne27vGRwYAAL9R47+9vb29FRoaanUMAABwFWr0KRVJ2rNnj8LDw3XjjTdqxIgROnjwoNWRAACAm2r0EY4uXbpo3rx5atOmjY4ePar09HR169ZNO3fulJ+fX4WfcTgccjgczvdFRUXVFRcAAFSiRheO5ORk559jY2PVpUsXRUZGavHixRo9enSFn8nIyFB6enp1RQSuKy3+8xOrI3jMgWkpVkcAris1/pTKxQIDA9W6dWvt3bu30nkmTpyowsJC5+vQoUPVmBAAAFTkmiocxcXF2rdvn8LCwiqdx263y9/f3+UFAACsVaMLx4QJE5Sdna0DBw7o888/16BBg1SnTh0NHz7c6mgAAMANNfoajsOHD2v48OE6ceKEgoODdccdd2jz5s0KDg62OhoAAHBDjS4cH3zwgdURAACAB9ToUyoAAKB2oHAAAADTUTgAAIDpKBwAAMB0FA4AAGA6CgcAADAdhQMAAJiOwgEAAExH4QAAAKajcAAAANNROAAAgOkoHAAAwHQUDgAAYDoKBwAAMB2FAwAAmI7CAQAATEfhAAAApqNwAAAA01E4AACA6SgcAADAdBQOAABgOgoHAAAwHYUDAACYjsIBAABMR+EAAACmo3AAAADTUTgAAIDpKBwAAMB010ThmDlzplq0aKF69eqpS5cu+uKLL6yOBAAA3FDjC8eiRYs0fvx4TZo0Sdu2bVNcXJySkpJ0/Phxq6MBAIAqqvGF47XXXtMDDzygUaNGqX379po9e7bq16+v9957z+poAACgimp04Th79qy2bt2qXr16Oce8vLzUq1cvbdq0ycJkAADAHd5WB7iU/Px8lZaWqmnTpi7jTZs21a5duyr8jMPhkMPhcL4vLCyUJBUVFXk0W5njtEeXZ6Ur2Te1Zfuv522X3N9+tr12uJ7/3rPt5izTMIzLzlujC8eVyMjIUHp6ernxiIgIC9JcGwKmW53AOtfztkvX9/az7dcntt0cp06dUkBAwCXnqdGFo0mTJqpTp47y8vJcxvPy8hQaGlrhZyZOnKjx48c735eVlennn39W48aNZbPZTM3raUVFRYqIiNChQ4fk7+9vdZxqxbaz7dfbtkvX9/az7dfmthuGoVOnTik8PPyy89bowuHj46OOHTtq3bp1GjhwoKTzBWLdunUaM2ZMhZ+x2+2y2+0uY4GBgSYnNZe/v/8195fQU9h2tv16dD1vP9t+7W375Y5sXFCjC4ckjR8/XqmpqYqPj1fnzp01ffp0lZSUaNSoUVZHAwAAVVTjC8e9996rn376SS+88IKOHTumDh06aNWqVeUuJAUAADVXjS8ckjRmzJhKT6HUZna7XZMmTSp3iuh6wLaz7dej63n72fbav+02oyr3sgAAAFyFGv3gLwAAUDtQOAAAgOkoHAAAwHQUjhpq5syZatGiherVq6cuXbroiy++sDpStdiwYYP69++v8PBw2Ww2LV++3OpI1SYjI0OdOnWSn5+fQkJCNHDgQO3evdvqWNVi1qxZio2NdT6HoGvXrlq5cqXVsSwxbdo02Ww2jRs3zuoo1WLy5Mmy2Wwur7Zt21odq9r8+OOP+v3vf6/GjRvL19dXN998s7766iurY5mCwlEDLVq0SOPHj9ekSZO0bds2xcXFKSkpScePH7c6mulKSkoUFxenmTNnWh2l2mVnZystLU2bN2/WmjVrdO7cOfXp00clJSVWRzNds2bNNG3aNG3dulVfffWV7rrrLg0YMEDffvut1dGq1Zdffql33nlHsbGxVkepVtHR0Tp69KjzlZOTY3WkanHy5EklJCSobt26Wrlypf75z3/q1VdfVaNGjayOZg4DNU7nzp2NtLQ05/vS0lIjPDzcyMjIsDBV9ZNkLFu2zOoYljl+/LghycjOzrY6iiUaNWpkvPvuu1bHqDanTp0ybrrpJmPNmjVGjx49jLFjx1odqVpMmjTJiIuLszqGJZ555hnjjjvusDpGteEIRw1z9uxZbd26Vb169XKOeXl5qVevXtq0aZOFyVDdLvzScVBQkMVJqldpaak++OADlZSUqGvXrlbHqTZpaWlKSUlx+f/+9WLPnj0KDw/XjTfeqBEjRujgwYNWR6oW//u//6v4+Hjdc889CgkJ0S233KI///nPVscyDYWjhsnPz1dpaWm5J6k2bdpUx44dsygVqltZWZnGjRunhIQExcTEWB2nWnzzzTdq2LCh7Ha7Hn74YS1btkzt27e3Ola1+OCDD7Rt2zZlZGRYHaXadenSRfPmzdOqVas0a9Ys7d+/X926ddOpU6esjma6f/3rX5o1a5ZuuukmrV69Wo888ogef/xxzZ8/3+poprgmnjQKXG/S0tK0c+fO6+ZctiS1adNGubm5Kiws1IcffqjU1FRlZ2fX+tJx6NAhjR07VmvWrFG9evWsjlPtkpOTnX+OjY1Vly5dFBkZqcWLF2v06NEWJjNfWVmZ4uPj9ac//UmSdMstt2jnzp2aPXu2UlNTLU7neRzhqGGaNGmiOnXqKC8vz2U8Ly9PoaGhFqVCdRozZow+/vhjZWZmqlmzZlbHqTY+Pj5q1aqVOnbsqIyMDMXFxWnGjBlWxzLd1q1bdfz4cd16663y9vaWt7e3srOz9cYbb8jb21ulpaVWR6xWgYGBat26tfbu3Wt1FNOFhYWVK9Tt2rWrtaeUKBw1jI+Pjzp27Kh169Y5x8rKyrRu3brr6nz29cgwDI0ZM0bLli3T+vXrFRUVZXUkS5WVlcnhcFgdw3Q9e/bUN998o9zcXOcrPj5eI0aMUG5ururUqWN1xGpVXFysffv2KSwszOoopktISCh36/v333+vyMhIixKZi1MqNdD48eOVmpqq+Ph4de7cWdOnT1dJSYlGjRpldTTTFRcXu/zLZv/+/crNzVVQUJCaN29uYTLzpaWlaeHChVqxYoX8/Pyc1+wEBATI19fX4nTmmjhxopKTk9W8eXOdOnVKCxcuVFZWllavXm11NNP5+fmVu06nQYMGaty48XVx/c6ECRPUv39/RUZG6siRI5o0aZLq1Kmj4cOHWx3NdE888YRuv/12/elPf9LQoUP1xRdfaM6cOZozZ47V0cxh9W0yqNibb75pNG/e3PDx8TE6d+5sbN682epI1SIzM9OQVO6VmppqdTTTVbTdkoy5c+daHc10999/vxEZGWn4+PgYwcHBRs+ePY1PP/3U6liWuZ5ui7333nuNsLAww8fHx7jhhhuMe++919i7d6/VsarNRx99ZMTExBh2u91o27atMWfOHKsjmYZfiwUAAKbjGg4AAGA6CgcAADAdhQMAAJiOwgEAAExH4QAAAKajcAAAANNROAAAgOkoHAAAwHQUDgCmycrKks1mU0FBQZXmT0xM1Lhx40zNBMAaFA4AHvPbwnD77bfr6NGjCggIqJb1jxw5UgMHDqyWdQFwDz/eBsA0Pj4+Cg0NtToGgBqAIxwAPGLkyJHKzs7WjBkzZLPZZLPZNG/evHKnVDZu3KjExETVr19fjRo1UlJSkk6ePFnhMj/55BMFBARowYIFkqRDhw5p6NChCgwMVFBQkAYMGKADBw5IkiZPnqz58+drxYoVzvVnZWWZvNUAqorCAcAjZsyYoa5du+qBBx7Q0aNHdfToUUVERLjMk5ubq549e6p9+/batGmTcnJy1L9/f5WWlpZb3sKFCzV8+HAtWLBAI0aM0Llz55SUlCQ/Pz999tln2rhxoxo2bKi+ffvq7NmzmjBhgoYOHaq+ffs613/77bdX1+YDuAxOqQDwiICAAPn4+Kh+/frO0yi7du1ymefll19WfHy83n77bedYdHR0uWXNnDlTzz33nD766CP16NFDkrRo0SKVlZXp3Xfflc1mkyTNnTtXgYGBysrKUp8+feTr6yuHw8FpHKAGonAAqDa5ubm65557LjnPhx9+qOPHj2vjxo3q1KmTc3z79u3au3ev/Pz8XOY/c+aM9u3bZ0peAJ5D4QBQbXx9fS87zy233KJt27bpvffeU3x8vPNoRnFxsTp27Oi8nuNiwcHBHs8KwLO4hgOAx/j4+FR4PcYFsbGxWrdu3SWX0bJlS2VmZmrFihV67LHHnOO33nqr9uzZo5CQELVq1crldeG228utH4B1KBwAPKZFixbasmWLDhw4oPz8fJWVlblMnzhxor788ks9+uij2rFjh3bt2qVZs2YpPz/fZb7WrVsrMzNTS5YscT7XY8SIEWrSpIkGDBigzz77TPv371dWVpYef/xxHT582Ln+HTt2aPfu3crPz9e5c+eqZbsBXB6FA4DHTJgwQXXq1FH79u0VHBysgwcPukxv3bq1Pv30U23fvl2dO3dW165dtWLFCnl7lz+726ZNG61fv17vv/++nnzySdWvX18bNmxQ8+bNNXjwYLVr106jR4/WmTNn5O/vL0l64IEH1KZNG8XHxys4OFgbN26slu0GcHk2wzAMq0MAAIDajSMcAADAdBQOAABgOgoHAAAwHYUDAACYjsIBAABMR+EAAACmo3AAAADTUTgAAIDpKBwAAMB0FA4AAGA6CgcAADAdhQMAAJju/wHJZDkqx8h/jgAAAABJRU5ErkJggg=="/>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>mean 13.1 tokens, max 25
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=aad480b0"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="6.-Chunking:-when-a-document-is-longer-than-the-model">6. Chunking: when a document is longer than the model<a class="anchor-link" href="#6.-Chunking:-when-a-document-is-longer-than-the-model">¶</a></h2><p>Every transformer has a maximum sequence length. DistilBERT's is 512 tokens; a long
+document simply will not fit.</p>
+<p><code>truncation=True</code> solves this by <strong>throwing away the end</strong>, which is fine for a tweet and
+catastrophic for a contract. The alternative is to split the document into overlapping
+chunks.</p>
+<p>Chunking looks trivial and is not. Split at a fixed character count and you cut sentences
+in half; the chunk containing "the patient was <strong>not</strong> administered" may lose the word that
+matters. You'll meet this again in week 10, where chunking strategy is the single biggest
+determinant of whether a retrieval system works.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=24582cb9">
+<div class="input">
+<div class="prompt input_prompt">In [11]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">chunk_words</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">overlap</span><span class="o">=</span><span class="mi">10</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Split into overlapping word windows. Overlap keeps context across the seam."""</span>
+    <span class="n">words</span> <span class="o">=</span> <span class="n">text</span><span class="o">.</span><span class="n">split</span><span class="p">()</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">words</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">size</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">text</span><span class="p">]</span>
+    <span class="n">step</span> <span class="o">=</span> <span class="n">size</span> <span class="o">-</span> <span class="n">overlap</span>
+    <span class="k">return</span> <span class="p">[</span><span class="s2">" "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">words</span><span class="p">[</span><span class="n">i</span><span class="p">:</span><span class="n">i</span> <span class="o">+</span> <span class="n">size</span><span class="p">])</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">words</span><span class="p">)</span> <span class="o">-</span> <span class="n">overlap</span><span class="p">,</span> <span class="n">step</span><span class="p">)]</span>
+
+<span class="n">long_doc</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"The system shall not permit access without authentication. "</span> <span class="o">*</span> <span class="mi">12</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+<span class="n">chunks</span> <span class="o">=</span> <span class="n">chunk_words</span><span class="p">(</span><span class="n">long_doc</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">overlap</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">long_doc</span><span class="o">.</span><span class="n">split</span><span class="p">())</span><span class="si">}</span><span class="s2"> words -&gt; </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">chunks</span><span class="p">)</span><span class="si">}</span><span class="s2"> chunks"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">chunks</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  chunk </span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">split</span><span class="p">())</span><span class="si">}</span><span class="s2"> words | </span><span class="si">{</span><span class="n">c</span><span class="p">[:</span><span class="mi">58</span><span class="p">]</span><span class="si">}</span><span class="s2">..."</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>96 words -&gt; 3 chunks
+  chunk 0: 40 words | The system shall not permit access without authentication....
+  chunk 1: 40 words | without authentication. The system shall not permit access...
+  chunk 2: 36 words | permit access without authentication. The system shall not...
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=5bd8e753"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<blockquote>
+<p><strong>Interpret your own output.</strong> Look at your chunks above.</p>
+</blockquote>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=1932eec3"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Q6.1</strong> — With <code>size=40, overlap=10</code>, how many words do consecutive chunks share? What goes wrong if you set <code>overlap=0</code> and a key phrase lands exactly on a boundary?</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered celltag_answer:Q6.1" id="cell-id=1407777e"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>[Q6.1]</p>
+<p><em>your answer here</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=18a7c501"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Q6.2</strong> — Your token-count plot showed a mean and a max. If you were batching these for a model, would you pad everything to the max, or to 512? What does each choice cost?</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered celltag_answer:Q6.2" id="cell-id=c9e238d9"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>[Q6.2]</p>
+<p><em>your answer here</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=e67859f3"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="Where-this-goes-next">Where this goes next<a class="anchor-link" href="#Where-this-goes-next">¶</a></h2><p>You can now take raw text and produce a clean, deduplicated, tokenized batch — which is
+exactly what <strong>Lesson 5</strong> needs, where that batch finally meets a transformer.</p>
+<h3 id="Activity-4">Activity 4<a class="anchor-link" href="#Activity-4">¶</a></h3><p>You'll clean and tokenize a real corpus end to end, build a labeled dataset from it, and
+measure how much your cleaning changed the token count.</p>
+</div>
+</div>
+</div>
+
+</main>
+<footer>
+<p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-20</p>
+</footer>
+</body>
+</html>

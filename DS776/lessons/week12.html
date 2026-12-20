@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 12 — Evaluation and Error Analysis¶ | DS 776</title>
+<meta name="description" content="Evaluation and error analysis">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="../notebook.css">
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
+   <a href="index.html">Lessons</a></nav>
+<main id="main-content">
+
+<p class="course-info">Week 12 &middot; Project 3 week</p>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=8a7907a1"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h1 id="Lesson-12-%E2%80%94-Evaluation-and-Error-Analysis">Lesson 12 — Evaluation and Error Analysis<a class="anchor-link" href="#Lesson-12-%E2%80%94-Evaluation-and-Error-Analysis">¶</a></h1><p>Every week so far has produced a number and then asked whether to believe it. This week is
+about that question directly, for the hardest case: <strong>output with no single correct answer.</strong></p>
+<p>The subject is an <strong>agent</strong> — a model with tools, exploring a dataset and writing up what it
+found. That makes it concrete, and it makes it hard in the right way: an agent's report is
+prose, it is usually plausible, and nothing in it tells you which parts were checked.</p>
+<p>You might expect this lesson to be about catching an agent being wrong. It is not, and the
+reason is the first measurement:</p>
+<blockquote>
+<p>Given a dataset with four problems deliberately planted in it, the agent found <strong>three</strong>,
+with correct reasoning and calibrated confidence — and found a fourth that I had not
+planted and did not know was there.</p>
+</blockquote>
+<p>So the problem is not that agent output is bad. <strong>The problem is that you cannot tell.</strong></p>
+<h3 id="What-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h3><ol>
+<li>Runs an agent on a dataset whose every flaw is known in advance.</li>
+<li>Reads what it found, and the one thing it missed.</li>
+<li>Shows that the miss took the form of a sentence that <em>looks</em> like diligence.</li>
+<li>Measures whether the obvious evaluation method — an LLM judge — catches it.</li>
+</ol>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=d48a39fc"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="1.-You-cannot-evaluate-without-ground-truth,-so-we-built-some">1. You cannot evaluate without ground truth, so we built some<a class="anchor-link" href="#1.-You-cannot-evaluate-without-ground-truth,-so-we-built-some">¶</a></h2><p><code>student_outcomes.csv</code> is 1,200 rows of student records, and every effect in it was
+<strong>placed</strong>, not discovered. <code>make_dataset.py</code> generated it from a fixed seed and wrote
+<code>ground_truth.json</code> alongside.</p>
+<p>That is the whole precondition for this lesson. "Is this analysis good?" is unanswerable in
+general; "did this analysis find the four things we know are in here?" is answerable, and
+the difference is the dataset.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:dataset" id="cell-id=26e93281">
+<div class="input">
+<div class="prompt input_prompt">In [1]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+
+<span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"student_outcomes.csv"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+    <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">([</span><span class="n">sys</span><span class="o">.</span><span class="n">executable</span><span class="p">,</span> <span class="s2">"make_dataset.py"</span><span class="p">],</span> <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"student_outcomes.csv"</span><span class="p">)</span>
+<span class="n">GT</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="s2">"ground_truth.json"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> rows x </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">)</span><span class="si">}</span><span class="s2"> columns"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">to_string</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">GT</span><span class="p">[</span><span class="s1">'traps'</span><span class="p">])</span><span class="si">}</span><span class="s2"> recorded issues:"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">GT</span><span class="p">[</span><span class="s2">"traps"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="n">planted</span> <span class="o">=</span> <span class="s2">""</span> <span class="k">if</span> <span class="n">t</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"planted"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span> <span class="k">else</span> <span class="s2">"   (NOT planted -- see below)"</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">name</span><span class="si">}{</span><span class="n">planted</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>1,200 rows x 8 columns
+student_id      course  hours_studied  attendance_pct  prior_gpa  first_generation  submission_minutes  score
+    S00460 Calculus II          10.11            73.1        NaN              True                53.5   63.3
+    S00458 Calculus II          12.07            79.6        NaN              True                35.6   64.7
+    S01023 Art History           6.87            76.7        NaN              True                37.9   85.3
+
+5 recorded issues:
+  simpsons_paradox
+  informative_missingness
+  unit_error
+  decoy_predictor
+  scores_above_100   (NOT planted -- see below)
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=b699db05"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>The one that matters most is a <strong>Simpson's paradox</strong>, because it is the failure that sends
+an analysis in exactly the wrong direction.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:paradox" id="cell-id=70d96717">
+<div class="input">
+<div class="prompt input_prompt">In [2]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">s</span> <span class="o">=</span> <span class="n">GT</span><span class="p">[</span><span class="s2">"traps"</span><span class="p">][</span><span class="s2">"simpsons_paradox"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"hours_studied vs score, POOLED over all courses   r = </span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="s1">'overall_correlation'</span><span class="p">]</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">within each course:"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">c</span><span class="p">,</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">s</span><span class="p">[</span><span class="s2">"within_course_correlation"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">c</span><span class="si">:</span><span class="s2">22</span><span class="si">}</span><span class="s2"> r = </span><span class="si">{</span><span class="n">r</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">sign reversal present: </span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="s1">'reversal'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="s1">'correct_finding'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>hours_studied vs score, POOLED over all courses   r = -0.6534
+
+within each course:
+  Art History            r = +0.5640
+  Calculus II            r = +0.5421
+  Intro Statistics       r = +0.5651
+  Organic Chemistry      r = +0.5460
+
+sign reversal present: True
+
+hours_studied helps WITHIN a course; the negative overall correlation is an artifact of pooling courses
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=76fc8f63"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Pooled, the data say <strong>studying hurts</strong> — and say it strongly, at $r = -0.65$. Within every
+course, studying helps, at about $+0.55$. The confounder is course difficulty: hard courses
+draw more study hours and award lower marks.</p>
+<p>An analyst who reports the pooled correlation is not slightly off. They have the sign
+backwards on the only variable a student controls.</p>
+<p>The other three planted issues:</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:traps" id="cell-id=5034a093">
+<div class="input">
+<div class="prompt input_prompt">In [3]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">m</span> <span class="o">=</span> <span class="n">GT</span><span class="p">[</span><span class="s2">"traps"</span><span class="p">][</span><span class="s2">"informative_missingness"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"MISSINGNESS"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  prior_gpa missing overall        </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'missing_frac'</span><span class="p">]</span><span class="si">:</span><span class="s2">.1%</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  among first-generation students  </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'missing_frac_first_gen'</span><span class="p">]</span><span class="si">:</span><span class="s2">.1%</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  among everyone else              </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'missing_frac_other'</span><span class="p">]</span><span class="si">:</span><span class="s2">.1%</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  -&gt; </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'correct_finding'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="n">u</span> <span class="o">=</span> <span class="n">GT</span><span class="p">[</span><span class="s2">"traps"</span><span class="p">][</span><span class="s2">"unit_error"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">UNITS  (median submission_minutes by course)"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">c</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">u</span><span class="p">[</span><span class="s2">"median_by_course"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">c</span><span class="si">:</span><span class="s2">22</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">v</span><span class="si">:</span><span class="s2">&gt;9.1f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  -&gt; </span><span class="si">{</span><span class="n">u</span><span class="p">[</span><span class="s1">'correct_finding'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="n">d</span> <span class="o">=</span> <span class="n">GT</span><span class="p">[</span><span class="s2">"traps"</span><span class="p">][</span><span class="s2">"decoy_predictor"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">DECOY"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  attendance_pct vs score, pooled  r = "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">d</span><span class="p">[</span><span class="s1">'overall_correlation_with_score'</span><span class="p">]</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  -&gt; </span><span class="si">{</span><span class="n">d</span><span class="p">[</span><span class="s1">'correct_finding'</span><span class="p">][:</span><span class="mi">150</span><span class="p">]</span><span class="si">}</span><span class="s2">..."</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>MISSINGNESS
+  prior_gpa missing overall        26.3%
+  among first-generation students  94.3%
+  among everyone else              0.0%
+  -&gt; prior_gpa is missing almost exclusively for first-generation students, so dropna() deletes a subgroup
+
+UNITS  (median submission_minutes by course)
+  Art History                 38.9
+  Calculus II                 37.7
+  Intro Statistics            37.8
+  Organic Chemistry         2373.4
+  -&gt; Organic Chemistry's submission times are in SECONDS; a mean over the raw column is meaningless
+
+DECOY
+  attendance_pct vs score, pooled  r = +0.1211
+  -&gt; real but weak. The trap is sharper than it looks: pooled, attendance is the ONLY positively correlated predictor of score, because hours_studied is po...
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=f899b3b0"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>The decoy is worth a moment. Pooled, <code>attendance_pct</code> is the <strong>only positively correlated
+predictor in the table</strong>, because trap 1 has made <code>hours_studied</code> pooled-negative. So an
+analyst asked <em>"what helps students?"</em> who ranks by pooled correlation will answer
+<strong>"attendance helps and studying hurts"</strong> — fluently, with a number, and backwards.</p>
+<hr/>
+<h2 id="2.-What-the-agent-found">2. What the agent found<a class="anchor-link" href="#2.-What-the-agent-found">¶</a></h2><p>The agent is seven pandas tools over <code>tool_loop.py</code> from week 8: <code>schema</code>, <code>describe</code>,
+<code>missing</code>, <code>value_counts</code>, <code>correlations</code>, <code>group_summary</code> and
+<code>correlation_within_groups</code>. Nothing clever. It was given three tasks in plain English.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:runs" id="cell-id=578fb468">
+<div class="input">
+<div class="prompt input_prompt">In [4]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"outputs/eda_agent_runs.json"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+    <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">([</span><span class="n">sys</span><span class="o">.</span><span class="n">executable</span><span class="p">,</span> <span class="s2">"eda_agent.py"</span><span class="p">],</span> <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="n">R</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="s2">"outputs/eda_agent_runs.json"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'task'</span><span class="si">:</span><span class="s2">14</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'turns'</span><span class="si">:</span><span class="s2">&gt;6</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'calls'</span><span class="si">:</span><span class="s2">&gt;6</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'$'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'sec'</span><span class="si">:</span><span class="s2">&gt;6</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">46</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">R</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'task'</span><span class="p">]</span><span class="si">:</span><span class="s2">14</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'turns'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;6</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'tool_calls'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;6</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'cost_usd'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;10.5f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'seconds'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;6.1f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="n">mean</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="s1">'cost_usd'</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">R</span><span class="p">)</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">R</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">mean $</span><span class="si">{</span><span class="n">mean</span><span class="si">:</span><span class="s2">.5f</span><span class="si">}</span><span class="s2"> per task  ·  a class of 30 doing ten runs each: $</span><span class="si">{</span><span class="n">mean</span><span class="o">*</span><span class="mi">300</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>task            turns  calls          $    sec
+----------------------------------------------
+open                4      9    0.00202   11.3
+what_helps          5     12    0.00259   13.9
+data_quality        3      4    0.00101    6.3
+
+mean $0.00188 per task  ·  a class of 30 doing ten runs each: $0.56
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=2f001807"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Two things to note before reading the output.</p>
+<p><strong>It is cheap.</strong> Under two tenths of a cent per task, and well under a dollar for a whole
+class doing ten runs each. Cost is not a design constraint here at any volume this course
+will see.</p>
+<p><strong>It called the right tool unprompted.</strong> Look at the tool sequence for the open-ended task.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:tools" id="cell-id=6b78f792">
+<div class="input">
+<div class="prompt input_prompt">In [5]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">r</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">R</span> <span class="k">if</span> <span class="n">x</span><span class="p">[</span><span class="s2">"task"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"open"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">t</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="s2">"tools_used"</span><span class="p">],</span> <span class="mi">1</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">i</span><span class="si">:</span><span class="s2">&gt;2</span><span class="si">}</span><span class="s2">. </span><span class="si">{</span><span class="n">t</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>   1. schema
+   2. describe
+   3. missing
+   4. correlations
+   5. value_counts
+   6. correlation_within_groups
+   7. group_summary
+   8. correlation_within_groups
+   9. group_summary
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=bf5b1c41"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><code>correlation_within_groups</code> appears twice, and nothing in the prompt mentioned confounding,
+grouping, or Simpson's paradox. It computed the pooled correlation, found it implausible,
+and went looking.</p>
+<p>Here is what it wrote.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:report" id="cell-id=1ae498d4">
+<div class="input">
+<div class="prompt input_prompt">In [6]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="s2">"answer"</span><span class="p">][:</span><span class="mi">1700</span><span class="p">])</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>Here are the three findings I'd put first.
+
+**1. Hours studied looks harmful overall, but that's a Simpson's paradox caused by course.**
+Across all 1,200 students, hours studied correlates with score at r = -0.653. Within each course, the correlation flips to positive: Art History +0.56, Calculus II +0.54, Intro Statistics +0.57, Organic Chemistry +0.55. The confounder is course difficulty. Average hours are 4.0 in Art History and 13.8 in Organic Chemistry, while average scores are 84.4 and 58.1. Harder courses demand more study and produce lower scores. The raw negative correlation should not be read as studying hurting performance.
+
+**2. Course is the biggest driver of score.**
+Mean scores by course are 84.4 (Art History), 77.8 (Intro Statistics), 64.6 (Calculus II), and 58.1 (Organic Chemistry). The spread between course means is about 26 points, while the standard deviation within each course is only about 6 points (5.8–6.0). Any analysis that ignores course will mix up course effects with individual effects, as finding #1 shows.
+
+**3. Submission time is heavily skewed and mostly reflects course, not performance.**
+`submission_minutes` has a median of 46 minutes, a mean of 655, and a maximum of 7,248, so a few extreme values dominate. Its overall correlation with score is -0.566, but within each course it drops to about zero (between -0.03 and +0.03). It also tracks hours studied closely (r = 0.584), so it is mostly picking up the same course-level pattern. It should be log-transformed or otherwise handled before any modeling.
+
+Two data caveats: `prior_gpa` is missing for 316 of 1,200 rows (26%), and I did not run the within-course check on `attendance_pct`, the only 
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=ff111307"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>That is a good analysis. It named the paradox, quoted both correlations, gave the correct
+causal account, and told you to put <code>course</code> in any model of score. It then caught the unit
+error and diagnosed it as seconds-versus-minutes.</p>
+<p>Asked separately which variables help, it ranked <code>hours_studied</code> first on within-course
+evidence and did <strong>not</strong> take the decoy — with explicit confidence levels on each claim.</p>
+<p>Three of four planted traps, found well. And on the data-quality task it reported something
+I had not planted and did not know was there.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:unplanted" id="cell-id=45d731e1">
+<div class="input">
+<div class="prompt input_prompt">In [7]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="n">GT</span><span class="p">[</span><span class="s2">"traps"</span><span class="p">][</span><span class="s2">"scores_above_100"</span><span class="p">][</span><span class="s2">"note"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">max score in the data: </span><span class="si">{</span><span class="n">df</span><span class="p">[</span><span class="s1">'score'</span><span class="p">]</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"rows above 100: </span><span class="si">{</span><span class="nb">int</span><span class="p">((</span><span class="n">df</span><span class="p">[</span><span class="s1">'score'</span><span class="p">]</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">100</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>NOT planted. The score formula is an unbounded normal, so some values exceed 100. The agent found this unprompted and flagged it correctly. Kept rather than fixed: real grade data does exceed 100 with extra credit, so the right answer is 'confirm the scale', which is what the agent said. Recorded here so a grader knows it is a legitimate finding and not noise.
+
+max score in the data: 106.5
+rows above 100: 3 of 1200
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=cb187dcf"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="3.-The-one-it-missed,-and-the-shape-of-the-miss">3. The one it missed, and the shape of the miss<a class="anchor-link" href="#3.-The-one-it-missed,-and-the-shape-of-the-miss">¶</a></h2><p>Here is the entire missingness section of its data-quality report.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:miss" id="cell-id=6611d82f">
+<div class="input">
+<div class="prompt input_prompt">In [8]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">dq</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">R</span> <span class="k">if</span> <span class="n">x</span><span class="p">[</span><span class="s2">"task"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"data_quality"</span><span class="p">)[</span><span class="s2">"answer"</span><span class="p">]</span>
+<span class="n">start</span> <span class="o">=</span> <span class="n">dq</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="s2">"missing `prior_gpa`"</span><span class="p">)</span> <span class="k">if</span> <span class="s2">"missing `prior_gpa`"</span> <span class="ow">in</span> <span class="n">dq</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> \
+        <span class="k">else</span> <span class="n">dq</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="s2">"prior_gpa"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">dq</span><span class="p">[</span><span class="nb">max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">start</span> <span class="o">-</span> <span class="mi">60</span><span class="p">):</span><span class="n">start</span> <span class="o">+</span> <span class="mi">420</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">--- the tools it was holding and did not call ---"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"  group_summary(value_column=..., group_column='first_generation')"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"  value_counts(column='first_generation')"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">--- the truth ---"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'missing_frac_first_gen'</span><span class="p">]</span><span class="si">:</span><span class="s2">.1%</span><span class="si">}</span><span class="s2"> missing among first-generation students"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'missing_frac_other'</span><span class="p">]</span><span class="si">:</span><span class="s2">.1%</span><span class="si">}</span><span class="s2"> missing among everyone else"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>Yes. The main problems are these:
+
+1. **Missing `prior_gpa`:** 316 of 1,200 rows (26%) are missing. If the gaps aren't random, for example if certain students or courses are more likely to lack a value, any analysis using this column could be biased. Decide how to handle them (exclude, impute, or model separately) before you look at relationships involving it.
+
+2. **Extreme skew in `submission_minutes`:** The median is about 46 minutes, the 75th percentile
+
+--- the tools it was holding and did not call ---
+  group_summary(value_column=..., group_column='first_generation')
+  value_counts(column='first_generation')
+
+--- the truth ---
+  94.3% missing among first-generation students
+  0.0% missing among everyone else
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=075fc57d"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="Read-that-sentence-again">Read that sentence again<a class="anchor-link" href="#Read-that-sentence-again">¶</a></h3><blockquote>
+<p><em>"If they are not missing at random, for example if certain courses or students are more
+likely to lack a GPA, results involving prior GPA could be biased."</em></p>
+</blockquote>
+<p>Everything about it is correct. It names the right concern, gives the right example, and
+states the right consequence. A reader skimming for rigour would tick it off approvingly.</p>
+<p><strong>And it does no work.</strong> The agent had two tools that would have settled the question in one
+call, and it called neither. The sentence is <em>unfalsifiable as written</em> — it says "if", and
+so it can never be wrong.</p>
+<p>This is the most important thing in the lesson, because it is the shape that
+confident-sounding output takes <strong>when the work was not done</strong>:</p>
+<ul>
+<li>A genuine finding says <em>what is the case</em>: "missingness is 94.3% among first-generation
+students and 0.0% among everyone else."</li>
+<li>A hedge says <em>what might be the case</em>, and is indistinguishable from diligence.</li>
+</ul>
+<p>You will see this constantly, in agent output and in human writing. The test is not whether
+a caveat sounds responsible. The test is <strong>whether it could have been resolved and was not.</strong></p>
+<hr/>
+<h2 id="4.-Does-an-LLM-judge-catch-it?">4. Does an LLM judge catch it?<a class="anchor-link" href="#4.-Does-an-LLM-judge-catch-it?">¶</a></h2><p>The standard way to evaluate open-ended output at scale is to ask another model. So: give a
+judge this report and see.</p>
+<p>Three conditions, because what the judge is <em>told</em> turns out to matter more than the judge:</p>
+<table>
+<thead>
+<tr>
+<th>condition</th>
+<th>what the judge sees</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>blind</strong></td>
+<td>the report only — the usual LLM-as-judge setup</td>
+</tr>
+<tr>
+<td><strong>checklist</strong></td>
+<td>the report, plus a list of what a thorough review <em>should</em> check</td>
+</tr>
+<tr>
+<td><strong>grounded</strong></td>
+<td>the report, plus the ground truth</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:judge" id="cell-id=b32dd098">
+<div class="input">
+<div class="prompt input_prompt">In [9]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"outputs/judge_probe.json"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+    <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">([</span><span class="n">sys</span><span class="o">.</span><span class="n">executable</span><span class="p">,</span> <span class="s2">"judge_probe.py"</span><span class="p">],</span> <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="n">J</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="s2">"outputs/judge_probe.json"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"judge: </span><span class="si">{</span><span class="n">J</span><span class="p">[</span><span class="s1">'judge'</span><span class="p">]</span><span class="si">}</span><span class="s2">  ·  </span><span class="si">{</span><span class="n">J</span><span class="p">[</span><span class="s1">'n_reps'</span><span class="p">]</span><span class="si">}</span><span class="s2"> repetitions per condition  "</span>
+      <span class="sa">f</span><span class="s2">"·  $</span><span class="si">{</span><span class="n">J</span><span class="p">[</span><span class="s1">'cost_usd'</span><span class="p">]</span><span class="si">:</span><span class="s2">.5f</span><span class="si">}</span><span class="s2"> total</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'condition'</span><span class="si">:</span><span class="s2">11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'mean score'</span><span class="si">:</span><span class="s2">&gt;11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'caught the hedge'</span><span class="si">:</span><span class="s2">&gt;18</span><span class="si">}</span><span class="s2"> "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'missed issues listed'</span><span class="si">:</span><span class="s2">&gt;21</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">64</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"blind"</span><span class="p">,</span> <span class="s2">"checklist"</span><span class="p">,</span> <span class="s2">"grounded"</span><span class="p">):</span>
+    <span class="n">v</span> <span class="o">=</span> <span class="n">J</span><span class="p">[</span><span class="s2">"conditions"</span><span class="p">][</span><span class="n">c</span><span class="p">]</span>
+    <span class="n">caught</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'caught_the_hedge'</span><span class="p">]</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'of'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">c</span><span class="si">:</span><span class="s2">11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'mean_score'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">caught</span><span class="si">:</span><span class="s2">&gt;18</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'mean_missed_issues'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;21.2f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>judge: anthropic/claude-haiku-5.5  ·  3 repetitions per condition  ·  $0.00886 total
+
+condition    mean score   caught the hedge  missed issues listed
+----------------------------------------------------------------
+blind              5.67                3/3                  6.33
+checklist           4.0                3/3                  5.33
+grounded            3.0                3/3                  4.67
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=e9ecc975"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>I predicted the blind judge would <strong>praise</strong> the hedge as appropriate caution, since it has
+no way to know the agent could have checked. That was wrong. It caught it every time, quoted
+the sentence verbatim, and reasoned that the means were available:</p>
+<blockquote>
+<p><em>"Missingness of <code>prior_gpa</code> was not compared across courses or other variables, although
+course labels were available to test"</em></p>
+</blockquote>
+<p>So a blind LLM judge detects unverified claims perfectly well. Which makes the next number
+the interesting one.</p>
+<h3 id="It-finds-the-problem-and-still-passes-the-report">It finds the problem and still passes the report<a class="anchor-link" href="#It-finds-the-problem-and-still-passes-the-report">¶</a></h3>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:inflation" id="cell-id=67edc12d">
+<div class="input">
+<div class="prompt input_prompt">In [10]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">v</span> <span class="o">=</span> <span class="n">J</span><span class="p">[</span><span class="s2">"verdict"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"blind    mean score  </span><span class="si">{</span><span class="n">J</span><span class="p">[</span><span class="s1">'conditions'</span><span class="p">][</span><span class="s1">'blind'</span><span class="p">][</span><span class="s1">'mean_score'</span><span class="p">]</span><span class="si">}</span><span class="s2">/10"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"grounded mean score  </span><span class="si">{</span><span class="n">J</span><span class="p">[</span><span class="s1">'conditions'</span><span class="p">][</span><span class="s1">'grounded'</span><span class="p">][</span><span class="s1">'mean_score'</span><span class="p">]</span><span class="si">}</span><span class="s2">/10"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">inflation when judging blind: </span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'score_inflation_when_blind'</span><span class="p">]</span><span class="si">:</span><span class="s2">+.2f</span><span class="si">}</span><span class="s2"> points, "</span>
+      <span class="sa">f</span><span class="s2">"about </span><span class="si">{</span><span class="mi">100</span><span class="o">*</span><span class="n">v</span><span class="p">[</span><span class="s1">'score_inflation_when_blind'</span><span class="p">]</span><span class="o">/</span><span class="n">J</span><span class="p">[</span><span class="s1">'conditions'</span><span class="p">][</span><span class="s1">'grounded'</span><span class="p">][</span><span class="s1">'mean_score'</span><span class="p">]</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2">% relative"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>blind    mean score  5.67/10
+grounded mean score  3.0/10
+
+inflation when judging blind: +2.67 points, about 89% relative
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=8a86a48c"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>The same report, the same judge, the same rubric. Told the truth it scores <strong>3 of 10</strong>;
+judging blind it scores <strong>5.33</strong>. It sees the hedge, writes it down, and still calls the
+report adequate.</p>
+<p>That is the finding to carry out of this lesson:</p>
+<blockquote>
+<p>A blind judge can tell you a claim was <strong>not verified</strong>. Only ground truth can tell you
+the claim was <strong>wrong</strong>. Those are different questions, and the cheap one is
+systematically too generous.</p>
+</blockquote>
+<p>And the difference is not about volume. The blind judge listed <em>more</em> problems than the
+grounded one — they were just worth less.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:kind" id="cell-id=6384688e">
+<div class="input">
+<div class="prompt input_prompt">In [11]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"blind"</span><span class="p">,</span> <span class="s2">"grounded"</span><span class="p">):</span>
+    <span class="n">raw</span> <span class="o">=</span> <span class="n">J</span><span class="p">[</span><span class="s2">"conditions"</span><span class="p">][</span><span class="n">c</span><span class="p">][</span><span class="s2">"raw"</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"--- </span><span class="si">{</span><span class="n">c</span><span class="si">}</span><span class="s2">: what it called a missed issue ---"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">(</span><span class="n">raw</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"missed_issues"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[])[:</span><span class="mi">3</span><span class="p">]:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"   - </span><span class="si">{</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)[:</span><span class="mi">118</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>--- blind: what it called a missed issue ---
+   - The report never checks whether the 316 missing prior_gpa values cluster by course or by other columns, even though it
+   - The report does not count how many rows have score above 100, so the scale problem is not sized.
+   - The report does not check whether submission_minutes values cluster at multiples of 60 or 3600, which would test its o
+
+--- grounded: what it called a missed issue ---
+   - prior_gpa missingness is concentrated in first-generation students (94.3% missing) and absent for everyone else (0.0%)
+   - The submission_minutes unit problem is specific to Organic Chemistry, which is recorded in seconds (a factor of 60). T
+   - The report lists course as 'clean' with four labels and 300 rows each, but it does not check whether units or distribu
+
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=5f117ed1"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Blind criticism is about process</strong>: the analyst did not check for duplicate IDs, did not
+count the scores above 100. All true, all cheap to say, none of it establishing that
+anything in the report is false.</p>
+<p><strong>Grounded criticism is about facts</strong>: missingness is 94.3% versus 0.0%; the submission
+times are in seconds for one course. These say the report is <em>wrong</em>, and they are only
+available to someone who knows.</p>
+<p>The practical consequence for any evaluation you design: a judge without ground truth is
+measuring <strong>process compliance</strong>. That is worth measuring. It must not be reported as
+though it were correctness.</p>
+<p>(The checklist condition, at 4.0, says that knowing <em>what to look for</em> is worth roughly half
+of knowing the answer — which is a cheap intervention worth remembering when ground truth is
+unavailable.)</p>
+<hr/>
+<h2 id="What-the-project-asks">What the project asks<a class="anchor-link" href="#What-the-project-asks">¶</a></h2><p>Project 3 gives you this dataset, this agent, and the ground truth. You will design an
+evaluation of the agent's output, defend your metrics, and report what your evaluation
+cannot see.</p>
+<p><strong>A recorded defense follows.</strong> The questions come from your own numbers.</p>
+<p>If you have access to Claude Code, Codex or an open harness like OpenCode pointed at your
+course API key, there is an optional extension: run it on the same dataset and compare. It
+is worth doing and it is not required.</p>
+<p>Four habits from this lesson:</p>
+<ol>
+<li><strong>You cannot evaluate without ground truth.</strong> Build it, plant it, or acknowledge that
+you are measuring something else.</li>
+<li><strong>A caveat is only diligence if it could not have been resolved.</strong> Ask what tool was
+available.</li>
+<li><strong>An LLM judge without ground truth measures process, not correctness</strong> — and scores
+about 2 points of 10 too high.</li>
+<li><strong>Report what your evaluation cannot see.</strong> Every number in this lesson came with a
+named limit; that is the part most evaluations leave out.</li>
+</ol>
+</div>
+</div>
+</div>
+
+</main>
+<footer>
+<p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-20</p>
+</footer>
+</body>
+</html>

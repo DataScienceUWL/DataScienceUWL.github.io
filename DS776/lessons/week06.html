@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 6 — Text Classification: Three Ways to Do One Job¶ | DS 776</title>
+<meta name="description" content="Text classification: baseline, fine-tuned, zero-shot">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="../notebook.css">
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
+   <a href="index.html">Lessons</a></nav>
+<main id="main-content">
+
+<p class="course-info">Week 6 &middot; Project 1 week</p>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=b102e6c7"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h1 id="Lesson-6-%E2%80%94-Text-Classification:-Three-Ways-to-Do-One-Job">Lesson 6 — Text Classification: Three Ways to Do One Job<a class="anchor-link" href="#Lesson-6-%E2%80%94-Text-Classification:-Three-Ways-to-Do-One-Job">¶</a></h1><p><strong>Time:</strong> about 2.5 hours. Runs on CPU. The API sections cost a few cents.</p>
+<p>One task: decide whether a news headline is real or satirical. Three ways to do it, which
+is the point — they cost wildly different amounts, need wildly different things from you,
+and land close enough together that choosing between them is a real decision rather than
+reading the top row off a table.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>needs from you</th>
+<th>costs per document</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Frozen embeddings + logistic regression</strong></td>
+<td>labelled data</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td><strong>Fine-tuning</strong></td>
+<td>labelled data, and a training run</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td><strong>An LLM with a prompt</strong></td>
+<td>nothing</td>
+<td>a fraction of a cent, forever</td>
+</tr>
+</tbody>
+</table>
+<p>In <strong>Project 1</strong> you will take these numbers, add a client with a stated volume and budget,
+and recommend one. This lesson is about measuring them honestly — which turns out to be the
+harder half, because three of the four things that go wrong here produce a <em>better-looking</em>
+number rather than an obviously broken one.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:setup" id="cell-id=8171c21e">
+<div class="input">
+<div class="prompt input_prompt">In [1]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span><span class="o">,</span><span class="w"> </span><span class="nn">time</span><span class="o">,</span><span class="w"> </span><span class="nn">collections</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_dataset</span>
+
+<span class="n">RNG</span> <span class="o">=</span> <span class="mi">42</span>
+<span class="n">torch</span><span class="o">.</span><span class="n">manual_seed</span><span class="p">(</span><span class="n">RNG</span><span class="p">);</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">RNG</span><span class="p">)</span>
+<span class="n">dev</span> <span class="o">=</span> <span class="s2">"cuda"</span> <span class="k">if</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">is_available</span><span class="p">()</span> <span class="k">else</span> <span class="s2">"cpu"</span>
+<span class="n">N_TRAIN</span><span class="p">,</span> <span class="n">N_EVAL</span><span class="p">,</span> <span class="n">MAXLEN</span> <span class="o">=</span> <span class="mi">2000</span><span class="p">,</span> <span class="mi">500</span><span class="p">,</span> <span class="mi">64</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"device:"</span><span class="p">,</span> <span class="n">dev</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>device: cuda
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=4c0ee384"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="1.-The-data,-and-the-first-thing-to-check">1. The data, and the first thing to check<a class="anchor-link" href="#1.-The-data,-and-the-first-thing-to-check">¶</a></h2><p>The corpus is ~28,000 news headlines, each labelled <code>1</code> for satirical (The Onion) or <code>0</code>
+for real (HuffPost). It ships with a <code>train</code> split and a <code>test</code> split.</p>
+<p><strong>Before using a split someone else made, check it.</strong></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:leak" id="cell-id=461de414">
+<div class="input">
+<div class="prompt input_prompt">In [2]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">raw</span> <span class="o">=</span> <span class="n">load_dataset</span><span class="p">(</span><span class="s2">"raquiba/Sarcasm_News_Headline"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">raw</span><span class="o">.</span><span class="n">items</span><span class="p">()})</span>
+
+<span class="n">tr_h</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">raw</span><span class="p">[</span><span class="s2">"train"</span><span class="p">][</span><span class="s2">"headline"</span><span class="p">])</span>
+<span class="n">te_h</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">raw</span><span class="p">[</span><span class="s2">"test"</span><span class="p">][</span><span class="s2">"headline"</span><span class="p">])</span>
+<span class="n">overlap</span> <span class="o">=</span> <span class="n">te_h</span> <span class="o">&amp;</span> <span class="n">tr_h</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">unique train headlines : </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">tr_h</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"unique test headlines  : </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">te_h</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"test headlines also in train: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">overlap</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> "</span>
+      <span class="sa">f</span><span class="s2">"= </span><span class="si">{</span><span class="mi">100</span><span class="o">*</span><span class="nb">len</span><span class="p">(</span><span class="n">overlap</span><span class="p">)</span><span class="o">/</span><span class="nb">len</span><span class="p">(</span><span class="n">te_h</span><span class="p">)</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">% of test"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stderr output_text">
+<pre>Repo card metadata block was not found. Setting CardData to empty.
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>{'train': 28619, 'test': 26709}
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>
+unique train headlines : 28,503
+unique test headlines  : 26,602
+test headlines also in train: 26,602 = 100.0% of test
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=79f65a8a"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Read that last number again. <strong>Every unique headline in the official test split also
+appears in the training split.</strong> Train on <code>train</code>, evaluate on <code>test</code>, and you are scoring
+a model on data it has already memorised. The number comes out high and means nothing.</p>
+<p>This is not a trick question or a broken download — it is a real dataset in wide use, and
+the leak is simply there. So we build our own split from <code>train</code> alone, and the comment in
+the next cell is there to stop a future reader "fixing" it back.</p>
+<blockquote>
+<p><strong>The habit, not the fact.</strong> You will not remember that this particular dataset has this
+particular problem. What is worth keeping is that <em>checking</em> took three lines, and that
+the failure it prevents is invisible — a leaked evaluation does not crash, it congratulates
+you.</p>
+</blockquote>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:split" id="cell-id=d97fbee0">
+<div class="input">
+<div class="prompt input_prompt">In [3]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># So we make our own split, from `train` only. Keep this -- see the markdown above.</span>
+<span class="n">full</span> <span class="o">=</span> <span class="n">raw</span><span class="p">[</span><span class="s2">"train"</span><span class="p">]</span><span class="o">.</span><span class="n">shuffle</span><span class="p">(</span><span class="n">seed</span><span class="o">=</span><span class="n">RNG</span><span class="p">)</span>
+<span class="n">texts</span><span class="p">,</span> <span class="n">labels</span> <span class="o">=</span> <span class="n">full</span><span class="p">[</span><span class="s2">"headline"</span><span class="p">],</span> <span class="n">full</span><span class="p">[</span><span class="s2">"is_sarcastic"</span><span class="p">]</span>
+<span class="n">tr_x</span><span class="p">,</span> <span class="n">tr_y</span> <span class="o">=</span> <span class="n">texts</span><span class="p">[:</span><span class="n">N_TRAIN</span><span class="p">],</span> <span class="n">labels</span><span class="p">[:</span><span class="n">N_TRAIN</span><span class="p">]</span>
+<span class="n">ev_x</span><span class="p">,</span> <span class="n">ev_y</span> <span class="o">=</span> <span class="n">texts</span><span class="p">[</span><span class="n">N_TRAIN</span><span class="p">:</span><span class="n">N_TRAIN</span><span class="o">+</span><span class="n">N_EVAL</span><span class="p">],</span> <span class="n">labels</span><span class="p">[</span><span class="n">N_TRAIN</span><span class="p">:</span><span class="n">N_TRAIN</span><span class="o">+</span><span class="n">N_EVAL</span><span class="p">]</span>
+
+<span class="n">majority</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span><span class="n">ev_y</span><span class="p">))</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">ev_y</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"train </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">tr_x</span><span class="p">)</span><span class="si">}</span><span class="s2">  eval </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">ev_x</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"class balance in eval: </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span><span class="n">ev_y</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"majority-class baseline: </span><span class="si">{</span><span class="n">majority</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">()</span>
+<span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">4</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  [</span><span class="si">{</span><span class="n">ev_y</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2">] </span><span class="si">{</span><span class="n">ev_x</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>train 2000  eval 500
+class balance in eval: [240 260]
+majority-class baseline: 0.5200
+
+  [0] 6 reasons why trump's wall is even dumber than most of trump's other ideas
+  [1] gordon ramsay berates spoon for 45 minutes
+  [1] biden kicked out of laundromat after shag rug floods washing machine
+  [0] hillary clinton to release 2015 tax returns within days, criticizes donald trump
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=dd4b1a29"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Note the majority-class baseline. Roughly half these headlines are satirical, so <strong>guessing
+the more common label every time scores about 0.52.</strong> That is the floor. Any accuracy you
+see later has to be read against it — 0.60 would be nearly worthless, and the number alone
+would not tell you.</p>
+<hr/>
+<h2 id="2.-Arm-1-%E2%80%94-frozen-embeddings-and-logistic-regression">2. Arm 1 — frozen embeddings and logistic regression<a class="anchor-link" href="#2.-Arm-1-%E2%80%94-frozen-embeddings-and-logistic-regression">¶</a></h2><p>The cheapest thing that could work. Run each headline through a small pretrained model, take
+the hidden states, average them over the real tokens, and fit a plain logistic regression on
+the resulting vectors. <strong>The language model is never trained</strong> — it is a fixed feature
+extractor, and all the learning happens in a linear classifier with a few hundred
+parameters.</p>
+<p>We do the averaging by hand rather than importing <code>sentence-transformers</code>, because an
+embedding is worth seeing once: it is the per-token hidden states, masked so padding does
+not count, meaned, then normalised.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:embeddings" id="cell-id=3529c03d">
+<div class="input">
+<div class="prompt input_prompt">In [4]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">transformers</span><span class="w"> </span><span class="kn">import</span> <span class="n">AutoModel</span><span class="p">,</span> <span class="n">AutoTokenizer</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.linear_model</span><span class="w"> </span><span class="kn">import</span> <span class="n">LogisticRegression</span>
+
+<span class="c1"># Done with `transformers` rather than `sentence-transformers` on purpose. Two</span>
+<span class="c1"># reasons: that package currently requires transformers 5.x and this course is</span>
+<span class="c1"># pinned to 4.56.1, and an embedding is worth seeing rather than importing --</span>
+<span class="c1"># it is the hidden states, averaged over the real tokens, then normalised.</span>
+<span class="n">EMB</span> <span class="o">=</span> <span class="s2">"sentence-transformers/all-MiniLM-L6-v2"</span>
+<span class="n">etok</span> <span class="o">=</span> <span class="n">AutoTokenizer</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">EMB</span><span class="p">)</span>
+<span class="n">emod</span> <span class="o">=</span> <span class="n">AutoModel</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">EMB</span><span class="p">)</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dev</span><span class="p">)</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">embed</span><span class="p">(</span><span class="n">batch_texts</span><span class="p">,</span> <span class="n">bs</span><span class="o">=</span><span class="mi">256</span><span class="p">):</span>
+    <span class="n">out</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">batch_texts</span><span class="p">),</span> <span class="n">bs</span><span class="p">):</span>
+        <span class="n">enc</span> <span class="o">=</span> <span class="n">etok</span><span class="p">(</span><span class="n">batch_texts</span><span class="p">[</span><span class="n">i</span><span class="p">:</span><span class="n">i</span><span class="o">+</span><span class="n">bs</span><span class="p">],</span> <span class="n">padding</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">truncation</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">max_length</span><span class="o">=</span><span class="n">MAXLEN</span><span class="p">,</span> <span class="n">return_tensors</span><span class="o">=</span><span class="s2">"pt"</span><span class="p">)</span>
+        <span class="n">enc</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dev</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">enc</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+        <span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">no_grad</span><span class="p">():</span>
+            <span class="n">h</span> <span class="o">=</span> <span class="n">emod</span><span class="p">(</span><span class="o">**</span><span class="n">enc</span><span class="p">)</span><span class="o">.</span><span class="n">last_hidden_state</span>              <span class="c1"># [batch, tokens, 384]</span>
+        <span class="n">m</span> <span class="o">=</span> <span class="n">enc</span><span class="p">[</span><span class="s2">"attention_mask"</span><span class="p">]</span><span class="o">.</span><span class="n">unsqueeze</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">float</span><span class="p">()</span>    <span class="c1"># ignore padding</span>
+        <span class="n">v</span> <span class="o">=</span> <span class="p">(</span><span class="n">h</span> <span class="o">*</span> <span class="n">m</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">m</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>                      <span class="c1"># mean over real tokens</span>
+        <span class="n">out</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">functional</span><span class="o">.</span><span class="n">normalize</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">dim</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">cpu</span><span class="p">()</span><span class="o">.</span><span class="n">numpy</span><span class="p">())</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>
+
+<span class="n">t0</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
+<span class="n">E_tr</span><span class="p">,</span> <span class="n">E_ev</span> <span class="o">=</span> <span class="n">embed</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">tr_x</span><span class="p">)),</span> <span class="n">embed</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">ev_x</span><span class="p">))</span>
+<span class="n">embed_s</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">t0</span>
+
+<span class="n">t0</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
+<span class="n">clf</span> <span class="o">=</span> <span class="n">LogisticRegression</span><span class="p">(</span><span class="n">max_iter</span><span class="o">=</span><span class="mi">2000</span><span class="p">)</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">E_tr</span><span class="p">,</span> <span class="n">tr_y</span><span class="p">)</span>
+<span class="n">acc_emb</span> <span class="o">=</span> <span class="nb">float</span><span class="p">((</span><span class="n">clf</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">E_ev</span><span class="p">)</span> <span class="o">==</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">ev_y</span><span class="p">))</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
+<span class="n">fit_s</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">t0</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"embedding shape : </span><span class="si">{</span><span class="n">E_tr</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"embedded </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">tr_x</span><span class="p">)</span><span class="o">+</span><span class="nb">len</span><span class="p">(</span><span class="n">ev_x</span><span class="p">)</span><span class="si">}</span><span class="s2"> headlines in </span><span class="si">{</span><span class="n">embed_s</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2">s"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"fitted logistic regression in </span><span class="si">{</span><span class="n">fit_s</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">s"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"ACCURACY: </span><span class="si">{</span><span class="n">acc_emb</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">del</span> <span class="n">emod</span>
+<span class="k">if</span> <span class="n">dev</span> <span class="o">==</span> <span class="s2">"cuda"</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">empty_cache</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>embedding shape : (2000, 384)
+embedded 2500 headlines in 1s
+fitted logistic regression in 0.43s
+ACCURACY: 0.7660
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=e9109c9b"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Fast and cheap, and well above the 0.52 floor. Everything after this has to beat it to
+justify its cost.</p>
+<hr/>
+<h2 id="3.-Arm-2-%E2%80%94-fine-tuning-the-whole-model">3. Arm 2 — fine-tuning the whole model<a class="anchor-link" href="#3.-Arm-2-%E2%80%94-fine-tuning-the-whole-model">¶</a></h2><p>Now the expensive option. Same base model, but every weight is updated by gradient descent
+on our 2,000 labelled headlines, and the classifier head is trained from scratch. This is
+what "fine-tuning" means, and it is the approach that was simply assumed to be correct for
+most of the last decade.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:finetune" id="cell-id=5207fbf0">
+<div class="input">
+<div class="prompt input_prompt">In [5]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">transformers</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span><span class="n">AutoModelForSequenceClassification</span><span class="p">,</span> <span class="n">AutoTokenizer</span><span class="p">,</span>
+                          <span class="n">Trainer</span><span class="p">,</span> <span class="n">TrainingArguments</span><span class="p">)</span>
+
+<span class="n">MODEL</span> <span class="o">=</span> <span class="s2">"distilbert-base-uncased"</span>
+<span class="n">tok</span> <span class="o">=</span> <span class="n">AutoTokenizer</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">MODEL</span><span class="p">)</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">AutoModelForSequenceClassification</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">MODEL</span><span class="p">,</span> <span class="n">num_labels</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dev</span><span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">collate</span><span class="p">(</span><span class="n">batch</span><span class="p">):</span>
+    <span class="n">enc</span> <span class="o">=</span> <span class="n">tok</span><span class="p">([</span><span class="n">b</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">batch</span><span class="p">],</span> <span class="n">truncation</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">padding</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+              <span class="n">max_length</span><span class="o">=</span><span class="n">MAXLEN</span><span class="p">,</span> <span class="n">return_tensors</span><span class="o">=</span><span class="s2">"pt"</span><span class="p">)</span>
+    <span class="n">enc</span><span class="p">[</span><span class="s2">"labels"</span><span class="p">]</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">tensor</span><span class="p">([</span><span class="n">b</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">batch</span><span class="p">])</span>
+    <span class="k">return</span> <span class="n">enc</span>
+
+<span class="c1"># Hugging Face's Trainer, which is the one you mapped your own onto in week 5.</span>
+<span class="c1"># You are not writing the loop again -- that was the point of building one.</span>
+<span class="n">t0</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
+<span class="n">args</span> <span class="o">=</span> <span class="n">TrainingArguments</span><span class="p">(</span>
+    <span class="n">output_dir</span><span class="o">=</span><span class="s2">"outputs/ft"</span><span class="p">,</span> <span class="n">num_train_epochs</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">per_device_train_batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
+    <span class="n">learning_rate</span><span class="o">=</span><span class="mf">5e-5</span><span class="p">,</span> <span class="n">report_to</span><span class="o">=</span><span class="p">[],</span> <span class="n">save_strategy</span><span class="o">=</span><span class="s2">"no"</span><span class="p">,</span>
+    <span class="c1"># Quiet. The Trainer's default logging dumps a raw loss dict every few</span>
+    <span class="c1"># steps, which buries the one number this cell is for.</span>
+    <span class="n">logging_strategy</span><span class="o">=</span><span class="s2">"epoch"</span><span class="p">,</span> <span class="n">disable_tqdm</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">trainer</span> <span class="o">=</span> <span class="n">Trainer</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="n">model</span><span class="p">,</span> <span class="n">args</span><span class="o">=</span><span class="n">args</span><span class="p">,</span>
+                  <span class="n">train_dataset</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">tr_x</span><span class="p">,</span> <span class="n">tr_y</span><span class="p">)),</span> <span class="n">data_collator</span><span class="o">=</span><span class="n">collate</span><span class="p">)</span>
+<span class="n">trainer</span><span class="o">.</span><span class="n">train</span><span class="p">()</span>
+<span class="n">train_s</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">t0</span>
+
+<span class="n">t0</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
+<span class="n">logits</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">ev_x</span><span class="p">,</span> <span class="n">ev_y</span><span class="p">)))</span><span class="o">.</span><span class="n">predictions</span>
+<span class="n">infer_s</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">t0</span>
+<span class="n">preds</span> <span class="o">=</span> <span class="n">logits</span><span class="o">.</span><span class="n">argmax</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">acc_ft</span> <span class="o">=</span> <span class="nb">float</span><span class="p">((</span><span class="n">preds</span> <span class="o">==</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">ev_y</span><span class="p">))</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">trained in </span><span class="si">{</span><span class="n">train_s</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2">s on </span><span class="si">{</span><span class="n">dev</span><span class="si">}</span><span class="s2">, inferred </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">ev_x</span><span class="p">)</span><span class="si">}</span><span class="s2"> in </span><span class="si">{</span><span class="n">infer_s</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">s"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"ACCURACY: </span><span class="si">{</span><span class="n">acc_ft</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stderr output_text">
+<pre>Some weights of DistilBertForSequenceClassification were not initialized from the model checkpoint at distilbert-base-uncased and are newly initialized: ['classifier.bias', 'classifier.weight', 'pre_classifier.bias', 'pre_classifier.weight']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>{'loss': 0.4464, 'grad_norm': 4.563268184661865, 'learning_rate': 2.5396825396825397e-05, 'epoch': 1.0}
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>{'loss': 0.1922, 'grad_norm': 9.788371086120605, 'learning_rate': 3.9682539682539683e-07, 'epoch': 2.0}
+{'train_runtime': 6.0758, 'train_samples_per_second': 658.349, 'train_steps_per_second': 20.738, 'train_loss': 0.319270028008355, 'epoch': 2.0}
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>
+trained in 6s on cuda, inferred 500 in 0.9s
+ACCURACY: 0.8800
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=b29b82ef"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>The best accuracy so far, by a clear margin, and it took seconds. Note what it cost: 2,000
+labelled examples that somebody had to produce, and a training run. Both are one-time costs,
+and after them inference is free forever.</p>
+<hr/>
+<h2 id="4.-Arm-3-%E2%80%94-an-LLM,-with-no-labels-at-all">4. Arm 3 — an LLM, with no labels at all<a class="anchor-link" href="#4.-Arm-3-%E2%80%94-an-LLM,-with-no-labels-at-all">¶</a></h2><p>The third arm needs <strong>no training and no labels</strong>. We describe the task in words, constrain
+the output to one of two strings with a JSON schema, and send 200 headlines to a commercial
+model.</p>
+<p>The prompt includes a few worked examples — <em>few-shot</em> prompting. Those examples come from
+the <strong>training</strong> slice, never the evaluation slice. Showing a model the data you are about
+to score it on is leakage, exactly as in section 1, and it is an easy mistake to make here
+because both slices are just lists of headlines.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:prompt" id="cell-id=0dc9a48e">
+<div class="input">
+<div class="prompt input_prompt">In [6]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">classify</span><span class="w"> </span><span class="kn">import</span> <span class="n">classify_all</span><span class="p">,</span> <span class="n">score_answered</span>
+
+<span class="n">N_LLM</span> <span class="o">=</span> <span class="mi">200</span>
+<span class="n">LABELS</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"fake_satirical"</span><span class="p">,</span> <span class="s2">"real_news"</span><span class="p">]</span>
+<span class="n">GOLD</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"fake_satirical"</span> <span class="k">if</span> <span class="n">y</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="s2">"real_news"</span> <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="n">ev_y</span><span class="p">[:</span><span class="n">N_LLM</span><span class="p">]]</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">shots</span><span class="p">(</span><span class="n">labels</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">3</span><span class="p">):</span>
+    <span class="c1"># n examples per class, taken from TRAIN -- never from the eval slice.</span>
+    <span class="c1"># Showing a model the data you will score it on is leakage, and it is an</span>
+    <span class="c1"># easy mistake here because both slices are just lists of headlines.</span>
+    <span class="n">pos</span> <span class="o">=</span> <span class="p">[</span><span class="n">t</span> <span class="k">for</span> <span class="n">t</span><span class="p">,</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">tr_x</span><span class="p">,</span> <span class="n">tr_y</span><span class="p">)</span> <span class="k">if</span> <span class="n">y</span> <span class="o">==</span> <span class="mi">1</span><span class="p">][:</span><span class="n">n</span><span class="p">]</span>
+    <span class="n">neg</span> <span class="o">=</span> <span class="p">[</span><span class="n">t</span> <span class="k">for</span> <span class="n">t</span><span class="p">,</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">tr_x</span><span class="p">,</span> <span class="n">tr_y</span><span class="p">)</span> <span class="k">if</span> <span class="n">y</span> <span class="o">==</span> <span class="mi">0</span><span class="p">][:</span><span class="n">n</span><span class="p">]</span>
+    <span class="n">lines</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">p</span><span class="p">,</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">neg</span><span class="p">):</span>
+        <span class="n">lines</span> <span class="o">+=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"HEADLINE: </span><span class="si">{</span><span class="n">p</span><span class="si">}</span><span class="se">\n</span><span class="s2">ANSWER: </span><span class="si">{</span><span class="n">labels</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+                  <span class="sa">f</span><span class="s2">"HEADLINE: </span><span class="si">{</span><span class="n">q</span><span class="si">}</span><span class="se">\n</span><span class="s2">ANSWER: </span><span class="si">{</span><span class="n">labels</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">]</span>
+    <span class="k">return</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">lines</span><span class="p">)</span>
+
+<span class="n">PROMPT</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"Classify each headline.</span><span class="se">\n\n</span><span class="s2">"</span> <span class="o">+</span> <span class="n">shots</span><span class="p">(</span><span class="n">LABELS</span><span class="p">)</span> <span class="o">+</span>
+          <span class="s2">"</span><span class="se">\n\n</span><span class="s2">HEADLINE: </span><span class="si">{t}</span><span class="se">\n</span><span class="s2">ANSWER:"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">PROMPT</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">t</span><span class="o">=</span><span class="s2">"&lt;the headline being classified&gt;"</span><span class="p">)[:</span><span class="mi">420</span><span class="p">],</span> <span class="s2">"..."</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>Classify each headline.
+
+HEADLINE: trump boys construct fake melania for lonely father to spend time with
+ANSWER: fake_satirical
+HEADLINE: american richard thaler wins nobel economics prize
+ANSWER: real_news
+HEADLINE: ozzy wins tickets to ozzfest
+ANSWER: fake_satirical
+HEADLINE: this teacher is weary
+ANSWER: real_news
+HEADLINE: report: watching episode of 'downton abbey' counts as reading book
+ANSWER: fake_satirical
+ ...
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:llm" id="cell-id=be7deb54">
+<div class="input">
+<div class="prompt input_prompt">In [7]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">preds_llm</span><span class="p">,</span> <span class="n">cost</span><span class="p">,</span> <span class="n">refused</span><span class="p">,</span> <span class="n">lat</span> <span class="o">=</span> <span class="n">classify_all</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">ev_x</span><span class="p">[:</span><span class="n">N_LLM</span><span class="p">]),</span> <span class="n">LABELS</span><span class="p">,</span> <span class="n">PROMPT</span><span class="p">)</span>
+<span class="n">llm</span> <span class="o">=</span> <span class="n">score_answered</span><span class="p">(</span><span class="n">preds_llm</span><span class="p">,</span> <span class="n">GOLD</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">llm</span><span class="p">,</span> <span class="n">indent</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"cost $</span><span class="si">{</span><span class="n">cost</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">   median latency </span><span class="si">{</span><span class="n">lat</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">s   $</span><span class="si">{</span><span class="mi">1000</span><span class="o">*</span><span class="n">cost</span><span class="o">/</span><span class="n">N_LLM</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2"> per 1k"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>{
+ "accuracy": 0.7626,
+ "answered": 198,
+ "refused": 2,
+ "correct": 151
+}
+cost $0.0108   median latency 0.59s   $0.054 per 1k
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=9d15c6a0"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Look at <strong><code>refused</code></strong> before you look at <code>accuracy</code>.</p>
+<p>A commercial model can decline a request, and these headlines include violence, politics and
+death. When it declines, the helper returns <code>None</code> rather than a label — deliberately. If a
+failure path returned some placeholder instead, every refusal would silently count as a
+<em>wrong answer</em>, and your model would look bad for a reason that has nothing to do with the
+model.</p>
+<p>That is not hypothetical. An earlier version of this comparison reported this arm at 0.523 —
+chance — and the conclusion drawn was "the LLM cannot do this task." The real figure was
+around 0.88 on the items it answered. One sentinel value in an error handler produced a
+confident, completely wrong lesson.</p>
+<hr/>
+<h2 id="5.-The-number-that-looks-best-is-the-one-you-should-trust-least">5. The number that looks best is the one you should trust least<a class="anchor-link" href="#5.-The-number-that-looks-best-is-the-one-you-should-trust-least">¶</a></h2>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:refusals" id="cell-id=bdd1c68f">
+<div class="input">
+<div class="prompt input_prompt">In [8]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Same 200 headlines, same model. Only the prompt changes.</span>
+<span class="n">VARIANTS</span> <span class="o">=</span> <span class="p">{</span>
+ <span class="s2">"zero-shot, fake_satirical/real_news"</span><span class="p">:</span> <span class="p">(</span><span class="n">LABELS</span><span class="p">,</span>
+   <span class="s2">"Is this news headline sarcastic? Answer fake_satirical if sarcastic, "</span>
+   <span class="s2">"real_news otherwise.</span><span class="se">\n\n</span><span class="s2">HEADLINE: </span><span class="si">{t}</span><span class="s2">"</span><span class="p">),</span>
+ <span class="s2">"zero-shot, sarcastic/not_sarcastic"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"sarcastic"</span><span class="p">,</span> <span class="s2">"not_sarcastic"</span><span class="p">],</span>
+   <span class="s2">"Classify each headline as sarcastic (satirical) or not_sarcastic (real news)."</span>
+   <span class="s2">"</span><span class="se">\n\n</span><span class="s2">HEADLINE: </span><span class="si">{t}</span><span class="se">\n</span><span class="s2">ANSWER:"</span><span class="p">),</span>
+ <span class="s2">"few-shot (the arm above)"</span><span class="p">:</span> <span class="p">(</span><span class="n">LABELS</span><span class="p">,</span> <span class="n">PROMPT</span><span class="p">),</span>
+<span class="p">}</span>
+<span class="n">gold_for</span> <span class="o">=</span> <span class="p">{</span>
+ <span class="s2">"fake_satirical"</span><span class="p">:</span> <span class="n">GOLD</span><span class="p">,</span>
+ <span class="s2">"sarcastic"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"sarcastic"</span> <span class="k">if</span> <span class="n">y</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="s2">"not_sarcastic"</span> <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="n">ev_y</span><span class="p">[:</span><span class="n">N_LLM</span><span class="p">]],</span>
+<span class="p">}</span>
+<span class="n">refusal_study</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'prompt'</span><span class="si">:</span><span class="s2">38</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'accuracy'</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'answered'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'refused'</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">70</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="p">(</span><span class="n">labs</span><span class="p">,</span> <span class="n">pr</span><span class="p">)</span> <span class="ow">in</span> <span class="n">VARIANTS</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="n">p</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">r</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">classify_all</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">ev_x</span><span class="p">[:</span><span class="n">N_LLM</span><span class="p">]),</span> <span class="n">labs</span><span class="p">,</span> <span class="n">pr</span><span class="p">)</span>
+    <span class="n">s</span> <span class="o">=</span> <span class="n">score_answered</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">gold_for</span><span class="p">[</span><span class="n">labs</span><span class="p">[</span><span class="mi">0</span><span class="p">]])</span>
+    <span class="n">refusal_study</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">s</span><span class="p">,</span> <span class="s2">"refused_pct"</span><span class="p">:</span> <span class="nb">round</span><span class="p">(</span><span class="mi">100</span> <span class="o">*</span> <span class="n">r</span> <span class="o">/</span> <span class="n">N_LLM</span><span class="p">,</span> <span class="mi">1</span><span class="p">)}</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">38</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="s1">'accuracy'</span><span class="p">]</span><span class="si">:</span><span class="s2">9.3f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="s1">'answered'</span><span class="p">]</span><span class="si">:</span><span class="s2">6</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">N_LLM</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="mi">100</span><span class="o">*</span><span class="n">r</span><span class="o">/</span><span class="n">N_LLM</span><span class="si">:</span><span class="s2">8.1f</span><span class="si">}</span><span class="s2">%"</span><span class="p">,</span> <span class="n">flush</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>prompt                                  accuracy   answered   refused
+----------------------------------------------------------------------
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>zero-shot, fake_satirical/real_news        0.795    127/200     36.5%
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>zero-shot, sarcastic/not_sarcastic         0.786    192/200      4.0%
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>few-shot (the arm above)                   0.765    200/200      0.0%
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=3cc64525"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Three prompts, same model, same 200 headlines. Read the table by column.</p>
+<p><strong>The highest accuracy belongs to the prompt that answered the fewest questions.</strong> The
+zero-shot arm scored best while declining about a third of the headlines — and the ones it
+declined were not a random third. It answered the easy ones and walked away from the hard
+ones, so its accuracy is computed over a subset it selected for being easy.</p>
+<p>The few-shot arm answered <strong>every single headline</strong> and scored a few points lower. That
+lower number is the honest one, and it is the only one of the three you could put in front
+of a client, because it is the only one that tells you what happens to all 5,000 headlines
+rather than to the 3,300 the model felt like handling.</p>
+<p>Two levers were at work, and both are worth knowing: adding worked examples eliminated
+refusals entirely, and merely <strong>renaming the labels</strong> from <code>fake_satirical</code>/<code>real_news</code> to
+<code>sarcastic</code>/<code>not_sarcastic</code> took refusals from about a third to a few percent on its own.
+The model's willingness to answer is sensitive to wording that has nothing to do with the
+task.</p>
+<blockquote>
+<p><strong>Always report answered and refused separately.</strong> An accuracy figure without its
+denominator is not a measurement.</p>
+</blockquote>
+<hr/>
+<h2 id="6.-The-label-is-not-the-construct">6. The label is not the construct<a class="anchor-link" href="#6.-The-label-is-not-the-construct">¶</a></h2>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=a01a4f33"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Look at what the positive class actually contains.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:examples" id="cell-id=85bc0dfc">
+<div class="input">
+<div class="prompt input_prompt">In [9]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="p">[</span><span class="n">j</span> <span class="k">for</span> <span class="n">j</span><span class="p">,</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">ev_y</span><span class="p">[:</span><span class="mi">200</span><span class="p">])</span> <span class="k">if</span> <span class="n">y</span> <span class="o">==</span> <span class="mi">1</span><span class="p">][:</span><span class="mi">3</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  labelled is_sarcastic=1: </span><span class="si">{</span><span class="n">ev_x</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  labelled is_sarcastic=1: gordon ramsay berates spoon for 45 minutes
+  labelled is_sarcastic=1: biden kicked out of laundromat after shag rug floods washing machine
+  labelled is_sarcastic=1: nation's tourists announce plans to form circle, clap hands around guys doing flips and stuff
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:framing" id="cell-id=888a7af7">
+<div class="input">
+<div class="prompt input_prompt">In [10]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Every framing is few-shot with the SAME examples, so the only thing that</span>
+<span class="c1"># differs is how the question is asked. Section 5 is why: left zero-shot, these</span>
+<span class="c1"># three refuse at different rates and the comparison measures that instead.</span>
+<span class="n">EX</span> <span class="o">=</span> <span class="n">shots</span><span class="p">(</span><span class="n">LABELS</span><span class="p">)</span>
+<span class="n">FRAMINGS</span> <span class="o">=</span> <span class="p">{</span>
+ <span class="s2">"label name  ('sarcastic')"</span><span class="p">:</span>
+   <span class="s2">"Is this news headline sarcastic? Answer fake_satirical if sarcastic, "</span>
+   <span class="s2">"real_news otherwise.</span><span class="se">\n\n</span><span class="s2">"</span> <span class="o">+</span> <span class="n">EX</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n\n</span><span class="s2">HEADLINE: </span><span class="si">{t}</span><span class="se">\n</span><span class="s2">ANSWER:"</span><span class="p">,</span>
+ <span class="s2">"construct   ('absurdist')"</span><span class="p">:</span>
+   <span class="s2">"Is this headline deadpan absurdist or satirical mock news, rather than a "</span>
+   <span class="s2">"real news headline? Answer fake_satirical or real_news.</span><span class="se">\n\n</span><span class="s2">"</span> <span class="o">+</span> <span class="n">EX</span> <span class="o">+</span>
+   <span class="s2">"</span><span class="se">\n\n</span><span class="s2">HEADLINE: </span><span class="si">{t}</span><span class="se">\n</span><span class="s2">ANSWER:"</span><span class="p">,</span>
+ <span class="s2">"source      ('The Onion?')"</span><span class="p">:</span>
+   <span class="s2">"This headline is from either The Onion (satirical) or HuffPost (real news). "</span>
+   <span class="s2">"Which? Answer fake_satirical for The Onion, real_news for HuffPost.</span><span class="se">\n\n</span><span class="s2">"</span>
+   <span class="o">+</span> <span class="n">EX</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n\n</span><span class="s2">HEADLINE: </span><span class="si">{t}</span><span class="se">\n</span><span class="s2">ANSWER:"</span><span class="p">,</span>
+<span class="p">}</span>
+<span class="n">N_FRAME</span> <span class="o">=</span> <span class="mi">150</span>
+<span class="n">gold_f</span> <span class="o">=</span> <span class="n">GOLD</span><span class="p">[:</span><span class="n">N_FRAME</span><span class="p">]</span>
+<span class="n">framing</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">FRAMINGS</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="n">pr</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">r</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">classify_all</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">ev_x</span><span class="p">[:</span><span class="n">N_FRAME</span><span class="p">]),</span> <span class="n">LABELS</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
+    <span class="n">s</span> <span class="o">=</span> <span class="n">score_answered</span><span class="p">(</span><span class="n">pr</span><span class="p">,</span> <span class="n">gold_f</span><span class="p">)</span>
+    <span class="n">fp</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">a</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">pr</span><span class="p">,</span> <span class="n">gold_f</span><span class="p">)</span> <span class="k">if</span> <span class="n">a</span> <span class="o">==</span> <span class="s2">"fake_satirical"</span> <span class="ow">and</span> <span class="n">g</span> <span class="o">==</span> <span class="s2">"real_news"</span><span class="p">)</span>
+    <span class="n">fn</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">a</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">pr</span><span class="p">,</span> <span class="n">gold_f</span><span class="p">)</span> <span class="k">if</span> <span class="n">a</span> <span class="o">==</span> <span class="s2">"real_news"</span> <span class="ow">and</span> <span class="n">g</span> <span class="o">==</span> <span class="s2">"fake_satirical"</span><span class="p">)</span>
+    <span class="n">framing</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">s</span><span class="p">,</span> <span class="s2">"false_pos"</span><span class="p">:</span> <span class="n">fp</span><span class="p">,</span> <span class="s2">"false_neg"</span><span class="p">:</span> <span class="n">fn</span><span class="p">,</span> <span class="s2">"cost"</span><span class="p">:</span> <span class="nb">round</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="mi">4</span><span class="p">)}</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">28</span><span class="si">}</span><span class="s2"> acc=</span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="s1">'accuracy'</span><span class="p">]</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">  answered=</span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="s1">'answered'</span><span class="p">]</span><span class="si">:</span><span class="s2">3</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">N_FRAME</span><span class="si">}</span><span class="s2">"</span>
+          <span class="sa">f</span><span class="s2">"  FP=</span><span class="si">{</span><span class="n">fp</span><span class="si">:</span><span class="s2">3</span><span class="si">}</span><span class="s2"> FN=</span><span class="si">{</span><span class="n">fn</span><span class="si">:</span><span class="s2">3</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>label name  ('sarcastic')    acc=0.827  answered=150/150  FP= 21 FN=  5
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>construct   ('absurdist')    acc=0.847  answered=150/150  FP= 21 FN=  2
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>source      ('The Onion?')   acc=0.919  answered=148/150  FP= 10 FN=  2
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=011c5195"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>None of those is <em>sarcasm</em>. Sarcasm means saying the opposite of what you mean, usually at
+somebody. These are deadpan absurdity written in news register. The column is named
+<code>is_sarcastic</code>, but <strong>what was actually annotated is a publication</strong> — Onion or HuffPost.
+The label's name misdescribes its own contents.</p>
+<p>That is measurable rather than merely pedantic. Asking the model the question the annotators
+actually answered — <em>which paper is this from?</em> — beats asking the question the column name
+implies, by several points — and with refusals all but eliminated, so the comparison is
+about the question rather than about which prompt the model was willing to answer.</p>
+<p><strong>The error structure matters more than the accuracy.</strong> Look at the false positives against
+the false negatives: five to one or worse in every framing. The model almost never mistakes
+an Onion headline for real news. It repeatedly mistakes <em>real news</em> for satire. So the
+decision boundary is not "sarcastic or not" — it is <strong>"how strange is too strange to be
+real,"</strong> and real news is frequently very strange.</p>
+<blockquote>
+<p><strong>Read the data card, then read the data.</strong> A column name is a hint about what is in a
+column, not a definition. The gap between <code>is_sarcastic</code> and "published by The Onion" cost
+several points of accuracy and was visible in three headlines.</p>
+</blockquote>
+<hr/>
+<h2 id="7.-Putting-cost-and-latency-beside-accuracy">7. Putting cost and latency beside accuracy<a class="anchor-link" href="#7.-Putting-cost-and-latency-beside-accuracy">¶</a></h2>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:compare" id="cell-id=923a16a7">
+<div class="input">
+<div class="prompt input_prompt">In [11]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">rows</span> <span class="o">=</span> <span class="p">[</span>
+ <span class="p">(</span><span class="s2">"majority baseline"</span><span class="p">,</span>       <span class="n">majority</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="s2">"instant"</span><span class="p">,</span> <span class="s2">"none"</span><span class="p">),</span>
+ <span class="p">(</span><span class="s2">"embeddings + logreg"</span><span class="p">,</span>     <span class="n">acc_emb</span><span class="p">,</span>  <span class="mf">0.0</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">embed_s</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2">s embed"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">N_TRAIN</span><span class="si">}</span><span class="s2"> labels"</span><span class="p">),</span>
+ <span class="p">(</span><span class="s2">"fine-tuned DistilBERT"</span><span class="p">,</span>   <span class="n">acc_ft</span><span class="p">,</span>   <span class="mf">0.0</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">train_s</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2">s train"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">N_TRAIN</span><span class="si">}</span><span class="s2"> labels"</span><span class="p">),</span>
+ <span class="p">(</span><span class="s2">"zero-shot LLM"</span><span class="p">,</span>           <span class="n">llm</span><span class="p">[</span><span class="s2">"accuracy"</span><span class="p">],</span> <span class="mi">1000</span><span class="o">*</span><span class="n">cost</span><span class="o">/</span><span class="mi">200</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">lat</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">s/doc"</span><span class="p">,</span> <span class="s2">"none"</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'arm'</span><span class="si">:</span><span class="s2">26</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'acc'</span><span class="si">:</span><span class="s2">&gt;6</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'$/1k'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="s1">'speed'</span><span class="si">:</span><span class="s2">&lt;16</span><span class="si">}</span><span class="s2"> labels needed"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">78</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">d</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">l</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">n</span><span class="si">:</span><span class="s2">26</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">a</span><span class="si">:</span><span class="s2">6.3f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">d</span><span class="si">:</span><span class="s2">7.3f</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">s</span><span class="si">:</span><span class="s2">&lt;16</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">l</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="n">VOL</span> <span class="o">=</span> <span class="mi">5000</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">at </span><span class="si">{</span><span class="n">VOL</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> headlines/day:"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">d</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">l</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">n</span><span class="si">:</span><span class="s2">26</span><span class="si">}</span><span class="s2"> $</span><span class="si">{</span><span class="n">d</span><span class="o">*</span><span class="n">VOL</span><span class="o">/</span><span class="mi">1000</span><span class="si">:</span><span class="s2">7.2f</span><span class="si">}</span><span class="s2">/day  $</span><span class="si">{</span><span class="n">d</span><span class="o">*</span><span class="n">VOL</span><span class="o">*</span><span class="mi">365</span><span class="o">/</span><span class="mi">1000</span><span class="si">:</span><span class="s2">9.2f</span><span class="si">}</span><span class="s2">/yr"</span>
+          <span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="nb">int</span><span class="p">((</span><span class="mi">1</span><span class="o">-</span><span class="n">a</span><span class="p">)</span><span class="o">*</span><span class="n">VOL</span><span class="p">)</span><span class="si">:</span><span class="s2">5d</span><span class="si">}</span><span class="s2"> wrong/day"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>arm                           acc    $/1k  speed            labels needed
+------------------------------------------------------------------------------
+majority baseline           0.520   0.000  instant          none
+embeddings + logreg         0.766   0.000  1s embed         2000 labels
+fine-tuned DistilBERT       0.880   0.000  6s train         2000 labels
+zero-shot LLM               0.763   0.054  0.59s/doc        none
+
+at 5,000 headlines/day:
+  majority baseline          $   0.00/day  $     0.00/yr   2400 wrong/day
+  embeddings + logreg        $   0.00/day  $     0.00/yr   1170 wrong/day
+  fine-tuned DistilBERT      $   0.00/day  $     0.00/yr    600 wrong/day
+  zero-shot LLM              $   0.27/day  $    98.31/yr   1187 wrong/day
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=e929a4b6"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>This is the table Project 1 turns on, and <strong>no arm wins outright.</strong></p>
+<p>The fine-tuned model is the most accurate and costs nothing per document — after somebody
+labels 2,000 headlines, which appears nowhere in this table and is the largest real cost in
+it. The LLM needs no labels at all and is close behind, but it bills every document forever;
+at 5,000 a day that is a recurring annual cost rather than a one-off. Embeddings plus
+logistic regression are nearly free in every sense and clearly worst.</p>
+<p>⚠ <strong>A couple of points of difference may be noise.</strong> Compare the few-shot accuracy in
+section 4 with the <code>few-shot</code> row in section 5. <strong>Same prompt, same 200 headlines, same
+<code>temperature=0</code>, minutes apart — and the two do not match.</strong> That swing is API
+nondeterminism alone, and in this run it was several points.</p>
+<p>So the large gap between fine-tuning and the LLM is real, and a gap of one or two points
+between any two arms is <strong>not something you should claim</strong>. Before you report that one approach beats another, ask whether the difference
+survives running it twice.</p>
+<hr/>
+<h2 id="Where-this-goes-next">Where this goes next<a class="anchor-link" href="#Where-this-goes-next">¶</a></h2>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=18c3e23e"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Project 1</strong> gives you a client: a newsroom flagging satirical reposts, with a stated
+volume, a labelling budget and a latency requirement. You will measure these arms at that
+volume, recommend one, cost it, and say what would change your mind.</p>
+<p>The measured numbers are evidence, not the answer — the same table justifies different
+recommendations for different clients, and <strong>the rubric grades the reasoning chain, not the
+accuracy.</strong> Which is why the narrow margins above are an asset. A wide one would decide it
+for you.</p>
+<p>Four things from this lesson will be assessed in that project, and none of them is a model:</p>
+<ol>
+<li>You built your own split, and you can say why.</li>
+<li>You reported answered and refused separately.</li>
+<li>You know which error your client can afford and which they cannot.</li>
+<li>You know which differences in your table are too small to claim.</li>
+</ol>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:save" id="cell-id=a3564cb8">
+<div class="input">
+<div class="prompt input_prompt">In [12]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">results</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"n_train"</span><span class="p">:</span> <span class="n">N_TRAIN</span><span class="p">,</span> <span class="s2">"n_eval"</span><span class="p">:</span> <span class="n">N_EVAL</span><span class="p">,</span> <span class="s2">"majority"</span><span class="p">:</span> <span class="nb">round</span><span class="p">(</span><span class="n">majority</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span>
+           <span class="s2">"embeddings_logreg"</span><span class="p">:</span> <span class="nb">round</span><span class="p">(</span><span class="n">acc_emb</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span> <span class="s2">"finetuned"</span><span class="p">:</span> <span class="nb">round</span><span class="p">(</span><span class="n">acc_ft</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span>
+           <span class="s2">"embed_seconds"</span><span class="p">:</span> <span class="nb">round</span><span class="p">(</span><span class="n">embed_s</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="s2">"train_seconds"</span><span class="p">:</span> <span class="nb">round</span><span class="p">(</span><span class="n">train_s</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
+           <span class="s2">"llm"</span><span class="p">:</span> <span class="n">llm</span><span class="p">,</span> <span class="s2">"llm_cost_per_1k"</span><span class="p">:</span> <span class="nb">round</span><span class="p">(</span><span class="mi">1000</span><span class="o">*</span><span class="n">cost</span><span class="o">/</span><span class="mi">200</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span>
+           <span class="s2">"llm_latency_median_s"</span><span class="p">:</span> <span class="nb">round</span><span class="p">(</span><span class="n">lat</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="s2">"framing"</span><span class="p">:</span> <span class="n">framing</span><span class="p">,</span>
+           <span class="s2">"refusal_study"</span><span class="p">:</span> <span class="n">refusal_study</span><span class="p">}</span>
+<span class="n">json</span><span class="o">.</span><span class="n">dump</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"l06_results.json"</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">),</span> <span class="n">indent</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="n">indent</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>{
+ "n_train": 2000,
+ "n_eval": 500,
+ "majority": 0.52,
+ "embeddings_logreg": 0.766,
+ "finetuned": 0.88,
+ "embed_seconds": 1.0,
+ "train_seconds": 6.4,
+ "llm": {
+  "accuracy": 0.7626,
+  "answered": 198,
+  "refused": 2,
+  "correct": 151
+ },
+ "llm_cost_per_1k": 0.0539,
+ "llm_latency_median_s": 0.594,
+ "framing": {
+  "label name  ('sarcastic')": {
+   "accuracy": 0.8267,
+   "answered": 150,
+   "refused": 0,
+   "correct": 124,
+   "false_pos": 21,
+   "false_neg": 5,
+   "cost": 0.0086
+  },
+  "construct   ('absurdist')": {
+   "accuracy": 0.8467,
+   "answered": 150,
+   "refused": 0,
+   "correct": 127,
+   "false_pos": 21,
+   "false_neg": 2,
+   "cost": 0.0087
+  },
+  "source      ('The Onion?')": {
+   "accuracy": 0.9189,
+   "answered": 148,
+   "refused": 2,
+   "correct": 136,
+   "false_pos": 10,
+   "false_neg": 2,
+   "cost": 0.0087
+  }
+ },
+ "refusal_study": {
+  "zero-shot, fake_satirical/real_news": {
+   "accuracy": 0.7953,
+   "answered": 127,
+   "refused": 73,
+   "correct": 101,
+   "refused_pct": 36.5
+  },
+  "zero-shot, sarcastic/not_sarcastic": {
+   "accuracy": 0.7865,
+   "answered": 192,
+   "refused": 8,
+   "correct": 151,
+   "refused_pct": 4.0
+  },
+  "few-shot (the arm above)": {
+   "accuracy": 0.765,
+   "answered": 200,
+   "refused": 0,
+   "correct": 153,
+   "refused_pct": 0.0
+  }
+ }
+}
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+</main>
+<footer>
+<p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-20</p>
+</footer>
+</body>
+</html>

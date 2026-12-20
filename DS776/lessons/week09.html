@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 9 — Embeddings: Similarity, Search, and Grouping¶ | DS 776</title>
+<meta name="description" content="Embeddings: similarity, search, and grouping">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="../notebook.css">
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
+   <a href="index.html">Lessons</a></nav>
+<main id="main-content">
+
+<p class="course-info">Week 9</p>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=238dcff6"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h1 id="Lesson-9-%E2%80%94-Embeddings:-Similarity,-Search,-and-Grouping">Lesson 9 — Embeddings: Similarity, Search, and Grouping<a class="anchor-link" href="#Lesson-9-%E2%80%94-Embeddings:-Similarity,-Search,-and-Grouping">¶</a></h1><p>An embedding turns a piece of text into a fixed-length vector, and then geometry does the
+rest: close vectors mean similar text, so you can search, cluster and deduplicate with
+nothing but a dot product. It is the cheapest useful thing in this course — you will embed
+<strong>20,000 documents in under two seconds</strong>, in 0.18 GB.</p>
+<p>It is also the layer where retrieval-augmented generation quietly goes wrong, which is why
+this lesson comes before next week's project.</p>
+<p>The question the lesson actually answers is narrow and worth asking: <strong>what does a cosine
+similarity of 0.78 tell you?</strong> The answer turns out to be <em>less than you would like, and
+not what you would guess.</em></p>
+<h3 id="What-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h3><ol>
+<li>Builds an embedding from scratch, so the one-line version stops being magic.</li>
+<li>Measures what similarity scores mean, against a floor.</li>
+<li>Finds that <strong>a sentence is more similar to its opposite than to its paraphrase.</strong></li>
+<li>Tries the standard remedy and shows it does not work.</li>
+<li>Traces the consequence into search and clustering, which is where week 10 begins.</li>
+</ol>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=dea312e4"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="1.-What-an-embedding-actually-is">1. What an embedding actually is<a class="anchor-link" href="#1.-What-an-embedding-actually-is">¶</a></h2><p>A transformer gives you one vector per <em>token</em>. An embedding is one vector per <em>text</em>, so
+something has to collapse the token dimension. The usual recipe is three lines:</p>
+<ol>
+<li>Run the encoder, giving <code>[batch, tokens, hidden]</code>.</li>
+<li><strong>Average over the real tokens</strong> — masking padding, which otherwise drags every short
+text toward the same vector.</li>
+<li><strong>L2-normalise</strong>, so that a dot product <em>is</em> the cosine.</li>
+</ol>
+<p>That is the whole of it. <code>sentence-transformers</code> wraps these three lines in
+<code>SentenceTransformer.encode()</code>, and it is worth writing them once so the wrapper stops
+looking like a different kind of object.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:what" id="cell-id=f9f0751a">
+<div class="input">
+<div class="prompt input_prompt">In [1]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"outputs/embed_probe.json"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+    <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">([</span><span class="n">sys</span><span class="o">.</span><span class="n">executable</span><span class="p">,</span> <span class="s2">"embed_probe.py"</span><span class="p">],</span> <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">transformers</span><span class="w"> </span><span class="kn">import</span> <span class="n">AutoModel</span><span class="p">,</span> <span class="n">AutoTokenizer</span>
+
+<span class="n">MODEL</span> <span class="o">=</span> <span class="s2">"sentence-transformers/all-MiniLM-L6-v2"</span>
+<span class="n">dev</span> <span class="o">=</span> <span class="s2">"cuda"</span> <span class="k">if</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">is_available</span><span class="p">()</span> <span class="k">else</span> <span class="s2">"cpu"</span>
+<span class="n">tok</span> <span class="o">=</span> <span class="n">AutoTokenizer</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">MODEL</span><span class="p">)</span>
+<span class="n">mod</span> <span class="o">=</span> <span class="n">AutoModel</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">MODEL</span><span class="p">)</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dev</span><span class="p">)</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
+
+
+<span class="nd">@torch</span><span class="o">.</span><span class="n">no_grad</span><span class="p">()</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">embed</span><span class="p">(</span><span class="n">texts</span><span class="p">,</span> <span class="n">batch</span><span class="o">=</span><span class="mi">64</span><span class="p">):</span>
+    <span class="n">out</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">texts</span><span class="p">),</span> <span class="n">batch</span><span class="p">):</span>
+        <span class="n">enc</span> <span class="o">=</span> <span class="n">tok</span><span class="p">(</span><span class="n">texts</span><span class="p">[</span><span class="n">i</span><span class="p">:</span><span class="n">i</span> <span class="o">+</span> <span class="n">batch</span><span class="p">],</span> <span class="n">padding</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">truncation</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                  <span class="n">max_length</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span> <span class="n">return_tensors</span><span class="o">=</span><span class="s2">"pt"</span><span class="p">)</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dev</span><span class="p">)</span>
+        <span class="n">h</span> <span class="o">=</span> <span class="n">mod</span><span class="p">(</span><span class="o">**</span><span class="n">enc</span><span class="p">)</span><span class="o">.</span><span class="n">last_hidden_state</span>            <span class="c1"># [batch, tokens, 384]</span>
+        <span class="n">m</span> <span class="o">=</span> <span class="n">enc</span><span class="p">[</span><span class="s2">"attention_mask"</span><span class="p">]</span><span class="o">.</span><span class="n">unsqueeze</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">float</span><span class="p">()</span>
+        <span class="n">v</span> <span class="o">=</span> <span class="p">(</span><span class="n">h</span> <span class="o">*</span> <span class="n">m</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">m</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>               <span class="c1"># mean over REAL tokens only</span>
+        <span class="n">out</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">functional</span><span class="o">.</span><span class="n">normalize</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">dim</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">cpu</span><span class="p">()</span><span class="o">.</span><span class="n">numpy</span><span class="p">())</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>
+
+
+<span class="n">E</span> <span class="o">=</span> <span class="n">embed</span><span class="p">([</span><span class="s2">"The cat sat on the mat."</span><span class="p">,</span> <span class="s2">"A feline rested on the rug."</span><span class="p">,</span>
+           <span class="s2">"Quarterly tax filings are due in April."</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"shape:"</span><span class="p">,</span> <span class="n">E</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="s2">" (3 texts, 384 dimensions each)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"norm of each row:"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">E</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="mi">6</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"cat/feline sentences : </span><span class="si">{</span><span class="n">E</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">@</span><span class="w"> </span><span class="n">E</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"cat/tax sentences    : </span><span class="si">{</span><span class="n">E</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">@</span><span class="w"> </span><span class="n">E</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>shape: (3, 384)  (3 texts, 384 dimensions each)
+norm of each row: [1. 1. 1.]
+
+cat/feline sentences : 0.5560
+cat/tax sentences    : -0.0343
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=abbbfab2"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Because the rows are unit vectors, <code>E[0] @ E[1]</code> is the cosine. Two sentences about a cat
+score far higher than a cat and a tax deadline, which is the behaviour the whole technique
+rests on.</p>
+<hr/>
+<h2 id="2.-What-does-0.78-mean?-Measure-the-floor-first">2. What does 0.78 mean? Measure the floor first<a class="anchor-link" href="#2.-What-does-0.78-mean?-Measure-the-floor-first">¶</a></h2><p>Week 6 established that an accuracy is meaningless without a baseline. The same is true of
+a similarity, and the baseline here is: <strong>what do two sentences score for merely both being
+English?</strong></p>
+<p>The probe measures three kinds of pair, ten of each:</p>
+<ul>
+<li><strong>negation</strong> — identical but for one word that reverses the meaning</li>
+<li><strong>paraphrase</strong> — different words, same meaning</li>
+<li><strong>unrelated</strong> — nothing whatever in common</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:floor" id="cell-id=1a508265">
+<div class="input">
+<div class="prompt input_prompt">In [2]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">P</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="s2">"outputs/embed_probe.json"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">P</span><span class="p">[</span><span class="s1">'model'</span><span class="p">]</span><span class="si">}</span><span class="s2">  ·  </span><span class="si">{</span><span class="n">P</span><span class="p">[</span><span class="s1">'n_pairs_each'</span><span class="p">]</span><span class="si">}</span><span class="s2"> pairs of each kind</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'pair type'</span><span class="si">:</span><span class="s2">12</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'mean'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'min'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'max'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'std'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">46</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"negation"</span><span class="p">,</span> <span class="s2">"paraphrase"</span><span class="p">,</span> <span class="s2">"unrelated"</span><span class="p">):</span>
+    <span class="n">r</span> <span class="o">=</span> <span class="n">P</span><span class="p">[</span><span class="s2">"raw"</span><span class="p">][</span><span class="n">name</span><span class="p">]</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">12</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'mean'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;8.4f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'min'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;8.4f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'max'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;8.4f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'std'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;8.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>sentence-transformers/all-MiniLM-L6-v2  ·  10 pairs of each kind
+
+pair type        mean      min      max      std
+----------------------------------------------
+negation       0.7834   0.6791   0.9028   0.0659
+paraphrase     0.5944   0.3192   0.7829   0.1609
+unrelated      0.0053  -0.1401   0.1341   0.0675
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=974d51f4"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>The floor is essentially zero.</strong> Unrelated sentences score about 0.005 — so this model is
+well calibrated, and a raw cosine <em>is</em> interpretable on its own.</p>
+<p>I expected the opposite. Sentence embeddings are widely described as <em>anisotropic</em>: squeezed
+into a narrow cone, so that any two texts score high and nothing is interpretable without
+normalising it away. That is true of mean-pooled raw BERT. It is <strong>not</strong> true here, because
+<code>all-MiniLM-L6-v2</code> was contrastively trained to make unrelated things orthogonal, and it
+succeeded.</p>
+<p>That matters for the next number, because it removes the easy excuse.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=945bb0f4"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="3.-A-sentence-is-more-similar-to-its-opposite-than-to-its-paraphrase">3. A sentence is more similar to its opposite than to its paraphrase<a class="anchor-link" href="#3.-A-sentence-is-more-similar-to-its-opposite-than-to-its-paraphrase">¶</a></h2><p>Look at the first two rows again.</p>
+<p><strong>Negation pairs score 0.78. Paraphrase pairs score 0.59.</strong></p>
+<p>Sentences that mean <em>opposite</em> things are scored as more alike than sentences that mean
+<em>the same thing</em> — by about 0.19, which is a large margin in a space where unrelated text
+scores zero.</p>
+<p>And because the floor is zero, this is not a calibration artifact. There is no offset to
+subtract. <strong>It is what the embedding encodes.</strong></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:negation" id="cell-id=afc91fab">
+<div class="input">
+<div class="prompt input_prompt">In [3]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">w</span> <span class="o">=</span> <span class="n">P</span><span class="p">[</span><span class="s2">"worst_negation_pair"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"the most similar negation pair, at </span><span class="si">{</span><span class="n">w</span><span class="p">[</span><span class="s1">'cosine'</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">:"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  A: </span><span class="si">{</span><span class="n">w</span><span class="p">[</span><span class="s1">'a'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  B: </span><span class="si">{</span><span class="n">w</span><span class="p">[</span><span class="s1">'b'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"the five highest negation-pair scores:"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">score</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">P</span><span class="p">[</span><span class="s2">"raw"</span><span class="p">][</span><span class="s2">"negation"</span><span class="p">][</span><span class="s2">"scores"</span><span class="p">],</span> <span class="n">reverse</span><span class="o">=</span><span class="kc">True</span><span class="p">)[:</span><span class="mi">5</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">score</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">()</span>
+<span class="n">n</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">f</span> <span class="o">=</span> <span class="p">(</span><span class="n">P</span><span class="p">[</span><span class="s2">"raw"</span><span class="p">][</span><span class="s2">"negation"</span><span class="p">][</span><span class="s2">"mean"</span><span class="p">],</span> <span class="n">P</span><span class="p">[</span><span class="s2">"raw"</span><span class="p">][</span><span class="s2">"paraphrase"</span><span class="p">][</span><span class="s2">"mean"</span><span class="p">],</span>
+           <span class="n">P</span><span class="p">[</span><span class="s2">"raw"</span><span class="p">][</span><span class="s2">"unrelated"</span><span class="p">][</span><span class="s2">"mean"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"negation   </span><span class="si">{</span><span class="n">n</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">   (</span><span class="si">{</span><span class="n">n</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">f</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2"> above the floor)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"paraphrase </span><span class="si">{</span><span class="n">p</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">   (</span><span class="si">{</span><span class="n">p</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">f</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2"> above the floor)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"difference </span><span class="si">{</span><span class="n">n</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">p</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2">  &lt;- opposites beat paraphrases"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>the most similar negation pair, at 0.9028:
+  A: I would recommend this hotel.
+  B: I would not recommend this hotel.
+
+the five highest negation-pair scores:
+  0.9028
+  0.8867
+  0.8134
+  0.7932
+  0.7819
+
+negation   0.7834   (+0.7781 above the floor)
+paraphrase 0.5944   (+0.5891 above the floor)
+difference +0.1890  &lt;- opposites beat paraphrases
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=47ebc519"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><code>"I would recommend this hotel."</code> and <code>"I would not recommend this hotel."</code> score <strong>0.90</strong>.
+One word, and it is the only word a reader cares about.</p>
+<p>The reason is not mysterious once stated. The vector is built by averaging over tokens, and
+the two sentences share almost every token. <code>not</code> is one vector out of eight, and nothing in
+the pooling gives it the power to invert the rest. <strong>This</strong> embedding encodes what a text is
+<em>about</em>, and polarity is not what a text is about.</p>
+<p><strong>How far does that generalise?</strong> Do not take it from me, and do not assume it holds for
+every model — this is one 22.7M-parameter encoder, and Activity 8's first question is
+whether a larger one behaves the same way. The answer is worth having before you choose a
+model for next week's project, and it is not the answer you would guess from this table
+alone.</p>
+<h3 id="Try-the-standard-remedy">Try the standard remedy<a class="anchor-link" href="#Try-the-standard-remedy">¶</a></h3><p>The usual advice for any embedding pathology is to subtract the mean embedding. If the
+problem were a constant offset, that would spread the scores and separate these cases.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:centering" id="cell-id=1da24ee9">
+<div class="input">
+<div class="prompt input_prompt">In [4]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'pair type'</span><span class="si">:</span><span class="s2">12</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'raw'</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'centered'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">33</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"negation"</span><span class="p">,</span> <span class="s2">"paraphrase"</span><span class="p">,</span> <span class="s2">"unrelated"</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">12</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">P</span><span class="p">[</span><span class="s1">'raw'</span><span class="p">][</span><span class="n">name</span><span class="p">][</span><span class="s1">'mean'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;9.4f</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">P</span><span class="p">[</span><span class="s1">'centered'</span><span class="p">][</span><span class="n">name</span><span class="p">][</span><span class="s1">'mean'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;10.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"negation minus paraphrase, raw      </span><span class="si">{</span><span class="n">P</span><span class="p">[</span><span class="s1">'negation_vs_paraphrase'</span><span class="p">]</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"negation minus paraphrase, centered "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">P</span><span class="p">[</span><span class="s1">'centered_negation_vs_paraphrase'</span><span class="p">]</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>pair type          raw   centered
+---------------------------------
+negation        0.7834     0.7326
+paraphrase      0.5944     0.5105
+unrelated       0.0053    -0.0788
+
+negation minus paraphrase, raw      +0.1890
+negation minus paraphrase, centered +0.2221
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=4f26033f"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Every score moves down and <strong>the gap does not close</strong> — it widens slightly. Centering shifts
+the origin; it does not change what the dimensions mean. "Just centre your embeddings" is
+advice that does not touch this problem, and now you have measured that rather than taken
+my word for it.</p>
+<hr/>
+<h2 id="4.-What-this-does-to-search">4. What this does to search<a class="anchor-link" href="#4.-What-this-does-to-search">¶</a></h2><p>So far this is a curiosity about sentence pairs. Here is why it is next week's problem.</p>
+<p>The probe builds a corpus in which <strong>every claim appears twice, once asserted and once
+denied</strong> — the shape of every real document collection that has been revised, superseded or
+amended. Then it asks five questions.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:retrieval" id="cell-id=d568061e">
+<div class="input">
+<div class="prompt input_prompt">In [5]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">R</span> <span class="o">=</span> <span class="n">P</span><span class="p">[</span><span class="s2">"retrieval"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"corpus of </span><span class="si">{</span><span class="n">R</span><span class="p">[</span><span class="s1">'corpus_size'</span><span class="p">]</span><span class="si">}</span><span class="s2"> statements, </span><span class="si">{</span><span class="n">R</span><span class="p">[</span><span class="s1">'n_queries'</span><span class="p">]</span><span class="si">}</span><span class="s2"> queries</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'query'</span><span class="si">:</span><span class="s2">44</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'top-1'</span><span class="si">:</span><span class="s2">&gt;11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'claim'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'denial'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'gap'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">80</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">R</span><span class="p">[</span><span class="s2">"rows"</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'query'</span><span class="p">][:</span><span class="mi">44</span><span class="p">]</span><span class="si">:</span><span class="s2">44</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="p">(</span><span class="s1">'THE DENIAL'</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">row</span><span class="p">[</span><span class="s1">'top_1_is_the_denial'</span><span class="p">]</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="s1">'the claim'</span><span class="p">)</span><span class="si">:</span><span class="s2">&gt;11</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'asserting_cosine'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;7.4f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'denying_cosine'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;7.4f</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'gap'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;7.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"top-1 had the WRONG polarity for </span><span class="si">{</span><span class="n">R</span><span class="p">[</span><span class="s1">'top_1_was_the_denial'</span><span class="p">]</span><span class="si">}</span><span class="s2"> of "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">R</span><span class="p">[</span><span class="s1">'n_queries'</span><span class="p">]</span><span class="si">}</span><span class="s2"> queries"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"the claim and its denial were ranked 1st and 2nd for "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">R</span><span class="p">[</span><span class="s1">'contradiction_pair_ranked_1_and_2'</span><span class="p">]</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">R</span><span class="p">[</span><span class="s1">'n_queries'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"mean gap between a claim and its denial: "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">R</span><span class="p">[</span><span class="s1">'mean_gap_between_a_claim_and_its_denial'</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>corpus of 15 statements, 5 queries
+
+query                                              top-1   claim  denial     gap
+--------------------------------------------------------------------------------
+Is the medication safe for someone with kidn   the claim  0.9289  0.8679  0.0610
+Does the warranty cover water damage?          the claim  0.8854  0.8621  0.0234
+Can employees carry over unused leave?         the claim  0.9445  0.8573  0.0872
+How often does the sensor need recalibration   the claim  0.8443  0.7668  0.0775
+Is this account eligible for the introductor   the claim  0.8943  0.7826  0.1116
+
+top-1 had the WRONG polarity for 0 of 5 queries
+the claim and its denial were ranked 1st and 2nd for 5 of 5
+mean gap between a claim and its denial: 0.0721
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=246d0602"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="Read-that-carefully,-because-the-alarming-version-is-wrong">Read that carefully, because the alarming version is wrong<a class="anchor-link" href="#Read-that-carefully,-because-the-alarming-version-is-wrong">¶</a></h3><p><strong>Retrieval is not broken.</strong> The top hit had the correct polarity for every single query. I
+expected it to fail and it did not, and "embedding search returns the opposite of what you
+asked" would have been a satisfying claim and a false one.</p>
+<p>What is true is narrower and more awkward: <strong>the denial was the second hit every time</strong>,
+behind the correct answer by an average of <strong>0.07</strong>.</p>
+<p>So a RAG system retrieving <code>top_k=1</code> is fine here. Every realistic RAG system retrieves
+three to ten passages — and at <code>k=2</code> it has already handed the model:</p>
+<blockquote>
+<p><em>"The medication is safe for patients with kidney disease."</em>
+<em>"The medication is not safe for patients with kidney disease."</em></p>
+</blockquote>
+<p>The retrieval did not fail. <strong>The context contains both answers</strong>, and nothing downstream
+knows which one to believe. That is a different bug with a different fix, and it is where
+week 10 starts.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=3e9d4ad0"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="5.-And-to-grouping">5. And to grouping<a class="anchor-link" href="#5.-And-to-grouping">¶</a></h2><p>The same property shows up a third time. Cluster the ten statements and see what lands
+together.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:cluster" id="cell-id=8710abd1">
+<div class="input">
+<div class="prompt input_prompt">In [6]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">C</span> <span class="o">=</span> <span class="n">P</span><span class="p">[</span><span class="s2">"clustering"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"k-means, k=</span><span class="si">{</span><span class="n">C</span><span class="p">[</span><span class="s1">'k'</span><span class="p">]</span><span class="si">}</span><span class="s2">, over </span><span class="si">{</span><span class="n">C</span><span class="p">[</span><span class="s1">'n_pairs'</span><span class="p">]</span><span class="si">}</span><span class="s2"> claims and their </span><span class="si">{</span><span class="n">C</span><span class="p">[</span><span class="s1">'n_pairs'</span><span class="p">]</span><span class="si">}</span><span class="s2"> denials</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">C</span><span class="p">[</span><span class="s1">'pairs_in_the_same_cluster'</span><span class="p">]</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">C</span><span class="p">[</span><span class="s1">'n_pairs'</span><span class="p">]</span><span class="si">}</span><span class="s2"> claim/denial pairs "</span>
+      <span class="sa">f</span><span class="s2">"landed in the SAME cluster"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">cluster assignments:"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">C</span><span class="p">[</span><span class="s2">"assignment"</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  cluster </span><span class="si">{</span><span class="n">item</span><span class="p">[</span><span class="s1">'cluster'</span><span class="p">]</span><span class="si">}</span><span class="s2">   </span><span class="si">{</span><span class="n">item</span><span class="p">[</span><span class="s1">'text'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>k-means, k=5, over 5 claims and their 5 denials
+
+5 of 5 claim/denial pairs landed in the SAME cluster
+
+cluster assignments:
+  cluster 3   The medication is safe for patients with kidney disease.
+  cluster 3   The medication is not safe for patients with kidney disease.
+  cluster 2   The warranty covers accidental water damage.
+  cluster 2   The warranty does not cover accidental water damage.
+  cluster 0   Employees are permitted to carry over unused leave.
+  cluster 0   Employees are not permitted to carry over unused leave.
+  cluster 1   The sensor requires recalibration every six months.
+  cluster 1   The sensor does not require recalibration every six months.
+  cluster 4   This account is eligible for the introductory interest rate.
+  cluster 4   This account is not eligible for the introductory interest rate.
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=4c5473a3"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Every cluster is <strong>one topic containing both the assertion and its negation</strong>. Asked to
+group ten statements into five groups, the geometry produced exactly the five subjects — and
+put each claim in with its own contradiction.</p>
+<p>That is the cleanest statement of the lesson. For search, clustering and deduplication
+alike, <strong>these</strong> vectors encode subject matter. If what you need is <em>what the document
+claims</em>, this model will not give it to you — and, which is the part that should worry you,
+<strong>it will not warn you.</strong> Nothing in a cosine of 0.90 announces that it is measuring the
+wrong thing. You find out by constructing a case where you already know the answer, which
+is what this lesson did and what the activity asks you to do again.</p>
+<h3 id="One-number-to-carry-forward">One number to carry forward<a class="anchor-link" href="#One-number-to-carry-forward">¶</a></h3>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:ratio" id="cell-id=81e36357">
+<div class="input">
+<div class="prompt input_prompt">In [7]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">topical</span> <span class="o">=</span> <span class="n">P</span><span class="p">[</span><span class="s2">"raw"</span><span class="p">][</span><span class="s2">"negation"</span><span class="p">][</span><span class="s2">"mean"</span><span class="p">]</span>
+<span class="n">polarity</span> <span class="o">=</span> <span class="n">R</span><span class="p">[</span><span class="s2">"mean_gap_between_a_claim_and_its_denial"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"two sentences differing ONLY in polarity still share  </span><span class="si">{</span><span class="n">topical</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"polarity itself moves the score by                    </span><span class="si">{</span><span class="n">polarity</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">the topical signal is about </span><span class="si">{</span><span class="n">topical</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">polarity</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2">x the polarity signal"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>two sentences differing ONLY in polarity still share  0.7834
+polarity itself moves the score by                    0.0721
+
+the topical signal is about 11x the polarity signal
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=2874a777"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="6.-What-it-costs">6. What it costs<a class="anchor-link" href="#6.-What-it-costs">¶</a></h2><p>Almost nothing, and that is worth knowing precisely because it shapes what designs are
+available to you.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:cost" id="cell-id=3825c59d">
+<div class="input">
+<div class="prompt input_prompt">In [8]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">T</span> <span class="o">=</span> <span class="n">P</span><span class="p">[</span><span class="s2">"throughput"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"embedded </span><span class="si">{</span><span class="n">T</span><span class="p">[</span><span class="s1">'n_documents'</span><span class="p">]</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> documents in </span><span class="si">{</span><span class="n">T</span><span class="p">[</span><span class="s1">'seconds'</span><span class="p">]</span><span class="si">}</span><span class="s2">s "</span>
+      <span class="sa">f</span><span class="s2">"(</span><span class="si">{</span><span class="n">T</span><span class="p">[</span><span class="s1">'docs_per_second'</span><span class="p">]</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2">/s)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"peak VRAM: </span><span class="si">{</span><span class="n">T</span><span class="p">[</span><span class="s1">'peak_vram_gb'</span><span class="p">]</span><span class="si">}</span><span class="s2"> GB"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">the whole similarity study above took </span><span class="si">{</span><span class="n">P</span><span class="p">[</span><span class="s1">'seconds'</span><span class="p">]</span><span class="si">}</span><span class="s2">s"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>embedded 20,000 documents in 1.9s (10,288/s)
+peak VRAM: 0.2 GB
+
+the whole similarity study above took 1.3s
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=6748944a"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Two consequences, and one caveat.</p>
+<p><strong>You can embed everything.</strong> At this cost there is no reason to sample, no reason to cache
+cleverly, and no reason to avoid re-embedding a corpus when you change models. Re-indexing
+is minutes, not an afternoon.</p>
+<p><strong>Embedding is never the bottleneck.</strong> In any pipeline you build this term, the generation
+step costs orders of magnitude more in both time and money. Optimise there.</p>
+<p><strong>The caveat:</strong> those 20,000 "documents" are short sentences, so the rate above is an upper
+bound. <code>GPU_BUDGET.md</code> records 28 s for 20,000 realistic documents on the course pool's
+smaller card — a different workload on different hardware, and the figure to plan with. Both
+agree on the only claim being made: embedding is the cheapest thing here, by a wide margin.</p>
+<hr/>
+<h2 id="What-the-activity-asks">What the activity asks<a class="anchor-link" href="#What-the-activity-asks">¶</a></h2><p>Activity 8 gives you the probe and asks you to find out <strong>how far this goes</strong>:</p>
+<ol>
+<li>Does a bigger embedding model fix negation? Measure it rather than assuming — and be
+ready for the result to change what you conclude from this lesson.</li>
+<li>Build a query where the polarity gap is <em>negative</em> — where cosine prefers the denial.</li>
+<li>Propose a retrieval design that survives the contradiction corpus, and measure whether
+it does.</li>
+</ol>
+<p>Three habits from this lesson:</p>
+<ol>
+<li><strong>Measure the floor before interpreting a score.</strong> 0.78 meant nothing until 0.005 was
+next to it.</li>
+<li><strong>Run the control for the remedy, not just the problem.</strong> Centering is the standard
+advice and it did nothing here.</li>
+<li><strong>State the narrow true claim, not the alarming one.</strong> "Retrieval returns the opposite"
+was wrong. "The opposite is always the second hit" is right, and is the thing that will
+actually bite you.</li>
+</ol>
+</div>
+</div>
+</div>
+
+</main>
+<footer>
+<p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-20</p>
+</footer>
+</body>
+</html>

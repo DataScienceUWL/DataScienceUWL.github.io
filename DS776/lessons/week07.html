@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 7 — Information Extraction and Structured Output¶ | DS 776</title>
+<meta name="description" content="Information extraction and structured output">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="../notebook.css">
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
+   <a href="index.html">Lessons</a></nav>
+<main id="main-content">
+
+<p class="course-info">Week 7</p>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=b257da57"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h1 id="Lesson-7-%E2%80%94-Information-Extraction-and-Structured-Output">Lesson 7 — Information Extraction and Structured Output<a class="anchor-link" href="#Lesson-7-%E2%80%94-Information-Extraction-and-Structured-Output">¶</a></h1><p>Week 6 asked a question about a whole document: <em>is this review positive?</em> One label
+per text. This week the question moves inside the text: <em>which characters in this
+document are a person's name, and which are an account number?</em> That is <em>information
+extraction</em> — text in, structured records out.</p>
+<p>You will meet the two mechanisms that do this job, and they are genuinely different:</p>
+<ol>
+<li><strong>Label every token.</strong> A classifier head over each position, trained on annotated
+spans. This is the method that has worked since 2018 and still wins when you have
+labels.</li>
+<li><strong>Ask a model to fill in a schema.</strong> You hand an LLM a JSON schema and it returns
+conforming output. No training, no labels, and until recently not reliable enough
+to use. That changed, and this lesson shows you where it stands.</li>
+</ol>
+<p>Along the way you will hit the part of extraction that actually breaks in practice,
+which is neither of the above: <strong>lining character positions up with tokens.</strong> A bug
+there is invisible, produces plausible numbers, and in the benchmark behind this
+course it made a good model look like a broken one.</p>
+<p>The last section introduces <code>submit()</code>, the way you run work that does not fit
+comfortably on your own machine. You will lean on it in week 11.</p>
+<p><strong>Time:</strong> about 2.5 hours. Runs on CPU; the one GPU job is small and optional.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:setup" id="cell-id=41739617">
+<div class="input">
+<div class="prompt input_prompt">In [1]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span><span class="o">,</span><span class="w"> </span><span class="nn">re</span><span class="o">,</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">transformers</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span><span class="n">AutoTokenizer</span><span class="p">,</span> <span class="n">AutoModelForTokenClassification</span><span class="p">,</span>
+                          <span class="n">AutoModelForSequenceClassification</span><span class="p">,</span> <span class="n">pipeline</span><span class="p">)</span>
+
+<span class="n">torch</span><span class="o">.</span><span class="n">manual_seed</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">TEXT</span> <span class="o">=</span> <span class="s2">"Ada Lovelace met Charles Babbage in London."</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"torch"</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">__version__</span><span class="p">,</span> <span class="s2">"| cuda"</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">is_available</span><span class="p">())</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>torch 2.8.0+cu128 | cuda True
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=f6e54697"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="1.-One-label-per-token">1. One label per token<a class="anchor-link" href="#1.-One-label-per-token">¶</a></h2><p>The only structural difference between last week's model and this week's is the shape
+of what comes out. Same encoder, same checkpoint — different head.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:heads" id="cell-id=84892e10">
+<div class="input">
+<div class="prompt input_prompt">In [2]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">tok</span> <span class="o">=</span> <span class="n">AutoTokenizer</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="s2">"distilbert-base-cased"</span><span class="p">)</span>
+<span class="n">enc</span> <span class="o">=</span> <span class="n">tok</span><span class="p">(</span><span class="n">TEXT</span><span class="p">,</span> <span class="n">return_tensors</span><span class="o">=</span><span class="s2">"pt"</span><span class="p">)</span>
+
+<span class="n">seq_model</span> <span class="o">=</span> <span class="n">AutoModelForSequenceClassification</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span>
+    <span class="s2">"distilbert-base-cased"</span><span class="p">,</span> <span class="n">num_labels</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>       <span class="c1"># week 6: one label per document</span>
+<span class="n">tok_model</span> <span class="o">=</span> <span class="n">AutoModelForTokenClassification</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span>
+    <span class="s2">"distilbert-base-cased"</span><span class="p">,</span> <span class="n">num_labels</span><span class="o">=</span><span class="mi">9</span><span class="p">)</span>       <span class="c1"># week 7: one label per token</span>
+
+<span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">no_grad</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"sequence head :"</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">seq_model</span><span class="p">(</span><span class="o">**</span><span class="n">enc</span><span class="p">)</span><span class="o">.</span><span class="n">logits</span><span class="o">.</span><span class="n">shape</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"token    head :"</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">tok_model</span><span class="p">(</span><span class="o">**</span><span class="n">enc</span><span class="p">)</span><span class="o">.</span><span class="n">logits</span><span class="o">.</span><span class="n">shape</span><span class="p">))</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">n tokens:"</span><span class="p">,</span> <span class="n">enc</span><span class="p">[</span><span class="s2">"input_ids"</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">tok</span><span class="o">.</span><span class="n">convert_ids_to_tokens</span><span class="p">(</span><span class="n">enc</span><span class="p">[</span><span class="s2">"input_ids"</span><span class="p">][</span><span class="mi">0</span><span class="p">]))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stderr output_text">
+<pre>Some weights of DistilBertForSequenceClassification were not initialized from the model checkpoint at distilbert-base-cased and are newly initialized: ['classifier.bias', 'classifier.weight', 'pre_classifier.bias', 'pre_classifier.weight']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stderr output_text">
+<pre>Some weights of DistilBertForTokenClassification were not initialized from the model checkpoint at distilbert-base-cased and are newly initialized: ['classifier.bias', 'classifier.weight']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>sequence head : (1, 3)
+token    head : (1, 13, 9)
+
+n tokens: 13
+['[CLS]', 'Ada', 'Love', '##lace', 'met', 'Charles', 'Ba', '##bba', '##ge', 'in', 'London', '.', '[SEP]']
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=da933ce0"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><code>(1, 3)</code> against <code>(1, 13, 9)</code>. The sequence head collapses the whole document to one
+distribution over 3 classes; the token head keeps the time dimension and gives you a
+distribution over 9 labels at <strong>every one of the 13 positions</strong>.</p>
+<p>Look at the token list, because it is the source of every difficulty in this lesson:</p>
+<pre><code>['[CLS]', 'Ada', 'Love', '##lace', 'met', 'Charles', 'Ba', '##bba', '##ge', 'in', 'London', '.', '[SEP]']
+</code></pre>
+<p>Thirteen tokens for seven words. "Lovelace" is two tokens, "Babbage" is three, and two
+of the thirteen are special tokens that correspond to no characters at all. Your labels
+describe <em>words</em> — or more precisely, character ranges — and your model predicts over
+<em>tokens</em>. Those two things do not line up, and making them line up is your job.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=9adf6e07"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="2.-BIO-tagging,-and-the-case-it-exists-for">2. BIO tagging, and the case it exists for<a class="anchor-link" href="#2.-BIO-tagging,-and-the-case-it-exists-for">¶</a></h2><p>With 4 entity types you do not use 4 labels; you use 9. Each type gets <strong>B-</strong> (this
+token <em>begins</em> an entity) and <strong>I-</strong> (this token is <em>inside</em> one), plus a single <strong>O</strong>
+for everything else. So <code>PER, ORG, LOC, MISC</code> becomes</p>
+<pre><code>O, B-PER, I-PER, B-ORG, I-ORG, B-LOC, I-LOC, B-MISC, I-MISC
+</code></pre>
+<p>That doubling looks like bureaucracy until you meet the case it is for. Here is a
+well-known CoNLL-trained model, first with its predictions grouped into entities and
+then raw.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:bio" id="cell-id=74ffa536">
+<div class="input">
+<div class="prompt input_prompt">In [3]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">NER</span> <span class="o">=</span> <span class="s2">"dbmdz/bert-large-cased-finetuned-conll03-english"</span>
+<span class="n">grouped</span> <span class="o">=</span> <span class="n">pipeline</span><span class="p">(</span><span class="s2">"token-classification"</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">NER</span><span class="p">,</span>
+                   <span class="n">aggregation_strategy</span><span class="o">=</span><span class="s2">"simple"</span><span class="p">,</span> <span class="n">device</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">raw</span> <span class="o">=</span> <span class="n">pipeline</span><span class="p">(</span><span class="s2">"token-classification"</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">NER</span><span class="p">,</span> <span class="n">device</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
+
+<span class="n">ADJACENT</span> <span class="o">=</span> <span class="s2">"Barack Obama Michelle Obama both spoke."</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"grouped into entities:"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">grouped</span><span class="p">(</span><span class="n">ADJACENT</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"   </span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'entity_group'</span><span class="p">]</span><span class="si">:</span><span class="s2">6</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'word'</span><span class="p">]</span><span class="si">!r:</span><span class="s2">30</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"score=</span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'score'</span><span class="p">]</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2"> chars=(</span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'start'</span><span class="p">]</span><span class="si">}</span><span class="s2">,</span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'end'</span><span class="p">]</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">the same prediction, raw:"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">raw</span><span class="p">(</span><span class="n">ADJACENT</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"   </span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'entity'</span><span class="p">]</span><span class="si">:</span><span class="s2">7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'word'</span><span class="p">]</span><span class="si">!r:</span><span class="s2">12</span><span class="si">}</span><span class="s2"> (</span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'start'</span><span class="p">]</span><span class="si">}</span><span class="s2">,</span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'end'</span><span class="p">]</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stderr output_text">
+<pre>Some weights of the model checkpoint at dbmdz/bert-large-cased-finetuned-conll03-english were not used when initializing BertForTokenClassification: ['bert.pooler.dense.bias', 'bert.pooler.dense.weight']
+- This IS expected if you are initializing BertForTokenClassification from the checkpoint of a model trained on another task or with another architecture (e.g. initializing a BertForSequenceClassification model from a BertForPreTraining model).
+- This IS NOT expected if you are initializing BertForTokenClassification from the checkpoint of a model that you expect to be exactly identical (initializing a BertForSequenceClassification model from a BertForSequenceClassification model).
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stderr output_text">
+<pre>Device set to use cpu
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stderr output_text">
+<pre>Some weights of the model checkpoint at dbmdz/bert-large-cased-finetuned-conll03-english were not used when initializing BertForTokenClassification: ['bert.pooler.dense.bias', 'bert.pooler.dense.weight']
+- This IS expected if you are initializing BertForTokenClassification from the checkpoint of a model trained on another task or with another architecture (e.g. initializing a BertForSequenceClassification model from a BertForPreTraining model).
+- This IS NOT expected if you are initializing BertForTokenClassification from the checkpoint of a model that you expect to be exactly identical (initializing a BertForSequenceClassification model from a BertForSequenceClassification model).
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stderr output_text">
+<pre>Device set to use cpu
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>grouped into entities:
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>   PER    'Barack Obama Michelle Obama'  score=0.994 chars=(0,27)
+
+the same prediction, raw:
+   I-PER   'Barack'     (0,6)
+   I-PER   'Obama'      (7,12)
+   I-PER   'Michelle'   (13,21)
+   I-PER   'Obama'      (22,27)
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=ee9650c7"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Two people went in and <strong>one</strong> came out: <code>'Barack Obama Michelle Obama'</code>, tagged <code>PER</code>
+with 0.994 confidence, spanning characters 0 to 27.</p>
+<p>The raw view shows why. Every token is tagged <code>I-PER</code> — the model never emits <code>B-PER</code>,
+so there is no boundary anywhere in the sequence, and the grouping step correctly
+concludes it is looking at one long name. The <code>B-</code> label exists for exactly this
+situation, and a model trained in the IOB1 convention only uses it to split <em>adjacent</em>
+same-type entities. This one did not learn to.</p>
+<p>Worth sitting with: this is a widely-downloaded model, confidently wrong, on a sentence
+you could have written by accident. The 0.994 is not a measure of correctness.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=b65ad622"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Q2.1</strong> — Suppose you tag with only <code>O</code>, <code>PER</code>, <code>ORG</code>, <code>LOC</code> — no <code>B-</code>/<code>I-</code> distinction. Name a specific input where your extracted entities would be wrong, and say what the output would be.</p>
+<p><em>You just saw one. Describe the mechanism, not just the example.</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered celltag_answer:Q2.1" id="cell-id=cbc92b34"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>[Q2.1]</p>
+<p><em>your answer here</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=bc7822b1"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="3.-Character-offsets-are-where-this-actually-breaks">3. Character offsets are where this actually breaks<a class="anchor-link" href="#3.-Character-offsets-are-where-this-actually-breaks">¶</a></h2><p>Your annotations are character ranges: <em>characters 4 through 10 of this document are a
+first name</em>. Your model predicts over tokens. To train, you must convert the first into
+the second — and tokenizers do not agree about what characters a token covers.</p>
+<p>Ask for <code>return_offsets_mapping=True</code> and compare three tokenizer families on one short
+string.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:offsets" id="cell-id=1753abe4">
+<div class="input">
+<div class="prompt input_prompt">In [4]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">SNIP</span> <span class="o">=</span> <span class="s2">"Dr. Jarred Kelley called."</span>
+<span class="n">start</span> <span class="o">=</span> <span class="n">SNIP</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="s2">"Jarred"</span><span class="p">)</span>
+<span class="n">end</span> <span class="o">=</span> <span class="n">start</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="s2">"Jarred"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"gold entity 'Jarred' = characters (</span><span class="si">{</span><span class="n">start</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">end</span><span class="si">}</span><span class="s2">)</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">family</span> <span class="ow">in</span> <span class="p">[(</span><span class="s2">"distilbert-base-cased"</span><span class="p">,</span> <span class="s2">"WordPiece"</span><span class="p">),</span>
+                     <span class="p">(</span><span class="s2">"microsoft/deberta-v3-base"</span><span class="p">,</span> <span class="s2">"SentencePiece"</span><span class="p">),</span>
+                     <span class="p">(</span><span class="s2">"gpt2"</span><span class="p">,</span> <span class="s2">"BPE"</span><span class="p">)]:</span>
+    <span class="n">t</span> <span class="o">=</span> <span class="n">AutoTokenizer</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+    <span class="n">e</span> <span class="o">=</span> <span class="n">t</span><span class="p">(</span><span class="n">SNIP</span><span class="p">,</span> <span class="n">return_offsets_mapping</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">family</span><span class="si">}</span><span class="s2">  (</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">tid</span><span class="p">,</span> <span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">e</span><span class="p">[</span><span class="s2">"input_ids"</span><span class="p">],</span> <span class="n">e</span><span class="p">[</span><span class="s2">"offset_mapping"</span><span class="p">]):</span>
+        <span class="k">if</span> <span class="n">a</span> <span class="o">==</span> <span class="n">b</span><span class="p">:</span>                      <span class="c1"># special token: covers no characters</span>
+            <span class="k">continue</span>
+        <span class="k">if</span> <span class="n">a</span> <span class="o">&lt;</span> <span class="n">end</span> <span class="ow">and</span> <span class="n">b</span> <span class="o">&gt;</span> <span class="n">start</span><span class="p">:</span>       <span class="c1"># this token OVERLAPS the gold entity</span>
+            <span class="n">piece</span> <span class="o">=</span> <span class="n">t</span><span class="o">.</span><span class="n">convert_ids_to_tokens</span><span class="p">(</span><span class="n">tid</span><span class="p">)</span>
+            <span class="n">inside</span> <span class="o">=</span> <span class="n">a</span> <span class="o">&gt;=</span> <span class="n">start</span> <span class="ow">and</span> <span class="n">b</span> <span class="o">&lt;=</span> <span class="n">end</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"   </span><span class="si">{</span><span class="n">piece</span><span class="si">!r:</span><span class="s2">12</span><span class="si">}</span><span class="s2"> offsets=(</span><span class="si">{</span><span class="n">a</span><span class="si">}</span><span class="s2">,</span><span class="si">{</span><span class="n">b</span><span class="si">}</span><span class="s2">)  text=</span><span class="si">{</span><span class="n">SNIP</span><span class="p">[</span><span class="n">a</span><span class="p">:</span><span class="n">b</span><span class="p">]</span><span class="si">!r:</span><span class="s2">10</span><span class="si">}</span><span class="s2"> "</span>
+                  <span class="sa">f</span><span class="s2">"fully inside gold: </span><span class="si">{</span><span class="n">inside</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>gold entity 'Jarred' = characters (4, 10)
+
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>WordPiece  (distilbert-base-cased)
+   'J'          offsets=(4,5)  text='J'        fully inside gold: True
+   '##ar'       offsets=(5,7)  text='ar'       fully inside gold: True
+   '##red'      offsets=(7,10)  text='red'      fully inside gold: True
+
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stderr output_text">
+<pre>/home/jbaggett/miniconda3/envs/ds776_env/lib/python3.10/site-packages/transformers/convert_slow_tokenizer.py:564: UserWarning: The sentencepiece tokenizer that you are converting to a fast tokenizer uses the byte fallback option which is not implemented in the fast tokenizers. In practice this means that the fast version of the tokenizer can produce unknown tokens whereas the sentencepiece version would have converted these unknown tokens into a sequence of byte tokens matching the original piece of text.
+  warnings.warn(
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>SentencePiece  (microsoft/deberta-v3-base)
+   '▁Jarred'    offsets=(3,10)  text=' Jarred'  fully inside gold: False
+
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>BPE  (gpt2)
+   'ĠJar'       offsets=(3,7)  text=' Jar'     fully inside gold: False
+   'red'        offsets=(7,10)  text='red'      fully inside gold: True
+
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=796b2fc8"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Read the <code>fully inside gold</code> column carefully, because it is the whole point.</p>
+<p><strong>WordPiece</strong> splits <code>Jarred</code> into <code>'J'</code>, <code>'##ar'</code>, <code>'##red'</code> at (4,5), (5,7), (7,10).
+All three sit entirely inside the gold range. A rule like <em>label a token if the gold
+span contains it</em> works perfectly.</p>
+<p><strong>SentencePiece</strong> produces one token, <code>'▁Jarred'</code>, at <strong>(3,10)</strong> — gold starts at 4. The
+leading space is part of the token. Under a containment rule this token is <strong>not</strong>
+inside the entity, so it gets labelled <code>O</code>, and since it is the only token touching the
+name, <em>the entity disappears from your training data entirely.</em></p>
+<p><strong>BPE</strong> is the nastiest of the three. <code>'ĠJar'</code> spans (3,7) and is rejected by
+containment; <code>'red'</code> spans (7,10) and is accepted. So containment labels the <em>second
+half</em> of the name and marks it <code>B-</code> — your model learns that first names begin in the
+middle of a word.</p>
+<p>In the benchmark behind this course, writing that rule as containment instead of overlap
+scored DeBERTa-v3 at <strong>F1 0.092</strong>. The same model with the overlap rule scores
+<strong>0.940</strong>. Nothing about the model changed. The number 0.092 looks like a model that
+cannot do the task, and it was a four-character bug in the label alignment.</p>
+<p>The correct test is <strong>overlap</strong>:</p>
+<div class="highlight"><pre><span></span><span class="k">if</span> <span class="n">token_start</span> <span class="o">&lt;</span> <span class="n">gold_end</span> <span class="ow">and</span> <span class="n">token_end</span> <span class="o">&gt;</span> <span class="n">gold_start</span><span class="p">:</span>   <span class="c1"># overlap</span>
+</pre></div>
+<p>not</p>
+<div class="highlight"><pre><span></span><span class="k">if</span> <span class="n">token_start</span> <span class="o">&gt;=</span> <span class="n">gold_start</span> <span class="ow">and</span> <span class="n">token_end</span> <span class="o">&lt;=</span> <span class="n">gold_end</span><span class="p">:</span>  <span class="c1"># containment -- wrong</span>
+</pre></div>
+<p>You will write this function yourself in Activity 6, and the check that comes with it
+tests the shifted case directly.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=bd11b946"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Q3.1</strong> — The overlap rule also labels tokens that only <em>partly</em> touch an entity — the space before a name is included. Why is that the right tradeoff here? What would go wrong at prediction time if you were stricter?</p>
+<p><em>Think about what you do with the predicted labels: you slice the original string with the token's offsets.</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered celltag_answer:Q3.1" id="cell-id=a0cf9c40"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>[Q3.1]</p>
+<p><em>your answer here</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=fd6fe78a"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="4.-What-a-trained-extractor-can-and-cannot-do">4. What a trained extractor can and cannot do<a class="anchor-link" href="#4.-What-a-trained-extractor-can-and-cannot-do">¶</a></h2><p>The CoNLL model above was trained on four types, annotated on 1990s Reuters newswire.
+Here is what that means in practice.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:limits" id="cell-id=63e918ba">
+<div class="input">
+<div class="prompt input_prompt">In [5]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">CASES</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="p">(</span><span class="s2">"ordinary sentence, in-domain"</span><span class="p">,</span>
+     <span class="s2">"Ada Lovelace met Charles Babbage in London in 1843."</span><span class="p">),</span>
+    <span class="p">(</span><span class="s2">"companies named after people"</span><span class="p">,</span>
+     <span class="s2">"Morgan Stanley advised Goldman Sachs on the deal."</span><span class="p">),</span>
+    <span class="p">(</span><span class="s2">"entities it has never seen"</span><span class="p">,</span>
+     <span class="s2">"Zyntharo Vexell joined Qorvathic Industries in Blemmingford."</span><span class="p">),</span>
+    <span class="p">(</span><span class="s2">"types CoNLL does not have"</span><span class="p">,</span>
+     <span class="s2">"Email ada@example.com or call 555-0147 about invoice INV-88213."</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="n">text</span> <span class="ow">in</span> <span class="n">CASES</span><span class="p">:</span>
+    <span class="n">out</span> <span class="o">=</span> <span class="n">grouped</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"--- </span><span class="si">{</span><span class="n">label</span><span class="si">}</span><span class="se">\n</span><span class="s2">    </span><span class="si">{</span><span class="n">text</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">out</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"    (nothing found)"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">out</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"    </span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'entity_group'</span><span class="p">]</span><span class="si">:</span><span class="s2">6</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'word'</span><span class="p">]</span><span class="si">!r:</span><span class="s2">28</span><span class="si">}</span><span class="s2"> score=</span><span class="si">{</span><span class="n">e</span><span class="p">[</span><span class="s1">'score'</span><span class="p">]</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>--- ordinary sentence, in-domain
+    Ada Lovelace met Charles Babbage in London in 1843.
+    PER    'Ada Lovelace'               score=0.994
+    PER    'Charles Babbage'            score=0.948
+    LOC    'London'                     score=0.999
+
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>--- companies named after people
+    Morgan Stanley advised Goldman Sachs on the deal.
+    ORG    'Morgan Stanley'             score=0.999
+    ORG    'Goldman Sachs'              score=0.999
+
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>--- entities it has never seen
+    Zyntharo Vexell joined Qorvathic Industries in Blemmingford.
+    ORG    'Zyntharo Vexell'            score=0.862
+    ORG    'Qorvathic Industries'       score=0.997
+    LOC    'Blemmingford'               score=0.767
+
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>--- types CoNLL does not have
+    Email ada@example.com or call 555-0147 about invoice INV-88213.
+    (nothing found)
+
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=2db53d9c"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Four results, three of them instructive.</p>
+<p><strong>In-domain, it is very good.</strong> <code>Ada Lovelace</code> / <code>Charles Babbage</code> as <code>PER</code>, <code>London</code>
+as <code>LOC</code>. This is the case the model was built for and it handles it cleanly.</p>
+<p><strong>It resolves genuine ambiguity.</strong> <code>Morgan Stanley</code> and <code>Goldman Sachs</code> are both
+person-shaped and both correctly <code>ORG</code>, at 0.999. It is using context, not a name list.</p>
+<p><strong>On invented names it guesses from shape, and the guess can be wrong.</strong>
+<code>Zyntharo Vexell</code> — a first-and-last-name in subject position — comes back <code>ORG</code> at
+0.862. <code>Qorvathic Industries</code> is <code>ORG</code> (right, 0.997) and <code>Blemmingford</code> is <code>LOC</code>
+(right, 0.767). So two of three, with the error on the one a human finds easiest.</p>
+<p><strong>For types it was not trained on, there is no result at all.</strong> The last sentence is
+dense with extractable information — an email address, a phone number, an invoice ID —
+and the model returns nothing. This is the hard limit of the approach. You cannot ask a
+token classifier for a type that is not in its label set; you can only train a new one,
+which costs annotated data.</p>
+<p>That last line is the opening for the other method.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=df8c659e"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<blockquote>
+<p><strong>Predict before you run.</strong> You are about to hand the same four sentences to a
+general-purpose LLM, with a JSON schema that names six types — including <code>EMAIL</code>,
+<code>PHONE</code> and <code>INVOICE_ID</code>, which no NER model in this lesson has ever heard of.
+Commit to an answer before you look.</p>
+</blockquote>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=e4dcf164"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Q4.1</strong> — Which of the four cases will the LLM get right that the CoNLL model got wrong? And name one thing you expect the LLM to be <em>worse</em> at.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered celltag_answer:Q4.1" id="cell-id=6071f7c4"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>[Q4.1]</p>
+<p><em>your answer here</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=1d3b5562"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="5.-Asking-for-a-schema-instead">5. Asking for a schema instead<a class="anchor-link" href="#5.-Asking-for-a-schema-instead">¶</a></h2><p>The mechanism is <code>response_format</code>. You supply a JSON Schema with
+<code>"strict": true</code>, and the provider constrains decoding so the returned text must
+conform. You are not asking politely for JSON and hoping; the grammar is enforced
+during generation.</p>
+<p><code>llm_extract.py</code> is provided and handles the call, concurrency, retries and cost. You
+write the schema and the prompt — those are the parts that are yours.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:schema" id="cell-id=3dd2a030">
+<div class="input">
+<div class="prompt input_prompt">In [6]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">llm_extract</span><span class="w"> </span><span class="kn">import</span> <span class="n">extract_all</span>        <span class="c1"># provided</span>
+
+<span class="n">TYPES</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"PERSON"</span><span class="p">,</span> <span class="s2">"ORG"</span><span class="p">,</span> <span class="s2">"LOCATION"</span><span class="p">,</span> <span class="s2">"EMAIL"</span><span class="p">,</span> <span class="s2">"PHONE"</span><span class="p">,</span> <span class="s2">"INVOICE_ID"</span><span class="p">]</span>
+
+<span class="n">SCHEMA</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"type"</span><span class="p">:</span> <span class="s2">"object"</span><span class="p">,</span> <span class="s2">"additionalProperties"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span> <span class="s2">"required"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"entities"</span><span class="p">],</span>
+    <span class="s2">"properties"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"entities"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"array"</span><span class="p">,</span> <span class="s2">"items"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"type"</span><span class="p">:</span> <span class="s2">"object"</span><span class="p">,</span> <span class="s2">"additionalProperties"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="s2">"required"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"text"</span><span class="p">,</span> <span class="s2">"type"</span><span class="p">],</span>
+        <span class="s2">"properties"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"text"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"string"</span><span class="p">},</span>
+                       <span class="s2">"type"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"string"</span><span class="p">,</span> <span class="s2">"enum"</span><span class="p">:</span> <span class="n">TYPES</span><span class="p">}}}}}}</span>
+
+<span class="n">PROMPT</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"Extract every entity from the text. Copy each value EXACTLY as it "</span>
+          <span class="s2">"appears. Use only these types: "</span> <span class="o">+</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">TYPES</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n\n</span><span class="s2">TEXT:</span><span class="se">\n</span><span class="si">{t}</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="n">texts</span> <span class="o">=</span> <span class="p">[</span><span class="n">t</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">CASES</span><span class="p">]</span>
+<span class="n">preds</span><span class="p">,</span> <span class="n">cost</span><span class="p">,</span> <span class="n">refused</span> <span class="o">=</span> <span class="n">extract_all</span><span class="p">(</span><span class="n">texts</span><span class="p">,</span> <span class="n">SCHEMA</span><span class="p">,</span> <span class="n">PROMPT</span><span class="p">)</span>
+
+<span class="k">for</span> <span class="p">(</span><span class="n">label</span><span class="p">,</span> <span class="n">text</span><span class="p">),</span> <span class="n">p</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">CASES</span><span class="p">,</span> <span class="n">preds</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"--- </span><span class="si">{</span><span class="n">label</span><span class="si">}</span><span class="se">\n</span><span class="s2">    </span><span class="si">{</span><span class="n">text</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">value</span><span class="p">,</span> <span class="n">typ</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span><span class="p">[</span><span class="mi">1</span><span class="p">]):</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"    </span><span class="si">{</span><span class="n">typ</span><span class="si">:</span><span class="s2">11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">texts</span><span class="p">)</span><span class="si">}</span><span class="s2"> documents, </span><span class="si">{</span><span class="n">refused</span><span class="si">}</span><span class="s2"> refused, total cost $</span><span class="si">{</span><span class="n">cost</span><span class="si">:</span><span class="s2">.5f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>--- ordinary sentence, in-domain
+    Ada Lovelace met Charles Babbage in London in 1843.
+    LOCATION    'london'
+    PERSON      'adalovelace'
+    PERSON      'charlesbabbage'
+
+--- companies named after people
+    Morgan Stanley advised Goldman Sachs on the deal.
+    ORG         'morganstanley'
+    ORG         'goldmansachs'
+
+--- entities it has never seen
+    Zyntharo Vexell joined Qorvathic Industries in Blemmingford.
+    LOCATION    'blemmingford'
+    ORG         'qorvathicindustries'
+    PERSON      'zyntharovexell'
+
+--- types CoNLL does not have
+    Email ada@example.com or call 555-0147 about invoice INV-88213.
+    EMAIL       'ada@example.com'
+    INVOICE_ID  'inv-88213'
+    PHONE       '555-0147'
+
+4 documents, 0 refused, total cost $0.00032
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=13121489"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>First, about those values: <code>'adalovelace'</code>, not <code>'Ada Lovelace'</code>. The helper
+lowercases and strips whitespace before returning, because scoring compares predicted
+strings against gold strings, and you do not want a capital letter or a double space
+counting as a miss. The model did copy the text exactly; the normalization happens after.
+You will score against the same normalized form in the activity.</p>
+<p>With that said — it gets all four. The two adjacent Obamas come back as two separate
+<code>PERSON</code> entities.
+<code>Zyntharo Vexell</code> is a <code>PERSON</code>. The email, the phone number and the invoice ID are all
+found, under type names that existed only in the list you just wrote. Total cost for
+four documents: a fraction of a cent.</p>
+<p><strong>Two things are genuinely new here, and they are not the same thing.</strong></p>
+<p>The first is that the format is now reliable. In 2023 the blocking problem with LLM
+extraction was not accuracy, it was that a few percent of responses were not valid JSON
+and your pipeline died. Across the 500-document runs behind this course, three different
+models produced <strong>0, 0 and 1</strong> schema failures out of 500. That problem is solved, and it
+is more consequential than any F1 number.</p>
+<p>The second is that the label set became a <strong>runtime argument</strong>. Adding <code>INVOICE_ID</code> to a
+token classifier means annotating documents and training. Adding it here meant typing it
+into a Python list.</p>
+<p><strong>Now the honest part.</strong> Those four sentences were <em>chosen to embarrass the CoNLL model</em>
+— out-of-domain names, adjacent entities, missing types. That is a demonstration, not an
+evaluation, and you should distrust any comparison built this way, including this one.</p>
+<p>In Activity 6 you will run both methods over 500 documents with a fixed gold standard,
+and the ranking does not match what you just saw. Keep this prediction; you will check
+it against your own numbers.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=b16e359c"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Q5.1</strong> — Given that the schema approach needs no labels and no training, why would anyone still fine-tune an encoder for extraction? Give two distinct reasons — one about quality and one about operating cost.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered celltag_answer:Q5.1" id="cell-id=fdaee75c"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>[Q5.1]</p>
+<p><em>your answer here</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=53e5ff57"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="6.-When-the-work-does-not-fit-on-your-desk">6. When the work does not fit on your desk<a class="anchor-link" href="#6.-When-the-work-does-not-fit-on-your-desk">¶</a></h2><p>Everything above ran on CPU in seconds. Training does not. This section introduces the
+one call you will use whenever a job is too big for your laptop — including all of
+week 11, where it stops being optional.</p>
+<p>Start by asking what your own machine can do.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:doctor" id="cell-id=3b2c5d17">
+<div class="input">
+<div class="prompt input_prompt">In [7]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">ds776_jobs</span>
+
+<span class="n">ds776_jobs</span><span class="o">.</span><span class="n">doctor</span><span class="p">()</span>
+
+<span class="nb">print</span><span class="p">()</span>
+<span class="k">for</span> <span class="n">cap</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"cpu"</span><span class="p">,</span> <span class="s2">"6gb"</span><span class="p">,</span> <span class="s2">"12gb"</span><span class="p">,</span> <span class="s2">"24gb"</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  submit(gpu=</span><span class="si">{</span><span class="n">cap</span><span class="si">!r:</span><span class="s2">7</span><span class="si">}</span><span class="s2">) would run on: </span><span class="si">{</span><span class="n">ds776_jobs</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">cap</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>DS776 compute check
+----------------------------------------------------
+  GPU            NVIDIA GeForce RTX 5090
+  VRAM           34.2 GB
+  compute cap    12.0   bf16: yes
+  needs 6 GB + 1.5 GB headroom -&gt; ENOUGH
+
+  Your own GPU will run the course's jobs. Nothing to set up:
+      submit("train.py", gpu="6gb")   # runs here, no queue
+----------------------------------------------------
+  a submit(gpu='6gb') right now would run on: LOCAL
+
+  submit(gpu='cpu'  ) would run on: local
+  submit(gpu='6gb'  ) would run on: local
+  submit(gpu='12gb' ) would run on: local
+  submit(gpu='24gb' ) would run on: local
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=f45cd9b7"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><code>gpu</code> is a <strong>capability</strong> — what your job needs — not a device name. You never write
+<code>"t4-small"</code> or <code>"A100"</code> in a notebook. You say the job needs 6 GB, and the client
+decides where that happens:</p>
+<ul>
+<li><strong>your own GPU</strong>, if it has the room (plus 1.5 GB of headroom). No queue, no cost.</li>
+<li><strong>the course pool</strong>, if you have a job key from Canvas.</li>
+<li><strong>CPU</strong>, otherwise — correct answers, just slower.</li>
+</ul>
+<p>Nothing in this course needs more than about 6 GB, which means a gaming PC with 8 GB or
+more runs the entire course locally. If you have one, <code>doctor()</code> will tell you.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=b4e2f877"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="The-rehearsal">The rehearsal<a class="anchor-link" href="#The-rehearsal">¶</a></h3><p>Submitting a broken script, waiting for a queue, and then reading a traceback is a
+miserable loop. So before anything is sent anywhere, the client runs your script
+<strong>locally, on CPU, on a mini-batch</strong>. Your script opts in by checking <code>smoke_mode()</code>:</p>
+<div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">ds776_jobs</span><span class="w"> </span><span class="kn">import</span> <span class="n">smoke_mode</span><span class="p">,</span> <span class="n">output_dir</span>
+<span class="n">n_rows</span> <span class="o">=</span> <span class="mi">64</span> <span class="k">if</span> <span class="n">smoke_mode</span><span class="p">()</span> <span class="k">else</span> <span class="mi">20_000</span>       <span class="c1"># tiny rehearsal, real run</span>
+<span class="n">save_to</span> <span class="o">=</span> <span class="n">output_dir</span><span class="p">()</span>
+</pre></div>
+<p>Here is what a typo in a column name costs you.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:smoke" id="cell-id=6b396420">
+<div class="input">
+<div class="prompt input_prompt">In [8]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ds776_jobs</span><span class="w"> </span><span class="kn">import</span> <span class="n">submit</span>
+
+<span class="n">Path</span><span class="p">(</span><span class="s2">"broken_demo.py"</span><span class="p">)</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="s1">'''</span>
+<span class="s1">from ds776_jobs import smoke_mode</span>
+<span class="s1">from datasets import load_dataset</span>
+
+<span class="s1">rows = 64 if smoke_mode() else 20_000</span>
+<span class="s1">ds = load_dataset("ai4privacy/pii-masking-200k")["train"].select(range(rows))</span>
+<span class="s1">print(f"loaded {len(ds)} rows")</span>
+<span class="s1">labels = ds["privacy_maskk"]          # typo -- no such column</span>
+<span class="s1">print("never reached")</span>
+<span class="s1">'''</span><span class="p">)</span>
+
+<span class="n">job</span> <span class="o">=</span> <span class="n">submit</span><span class="p">(</span><span class="s2">"broken_demo.py"</span><span class="p">,</span> <span class="n">gpu</span><span class="o">=</span><span class="s2">"6gb"</span><span class="p">,</span> <span class="n">smoke</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>   <span class="c1"># smoke=True: rehearse only</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"status:"</span><span class="p">,</span> <span class="n">job</span><span class="o">.</span><span class="n">status</span><span class="p">())</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">job</span><span class="o">.</span><span class="n">logs</span><span class="p">()</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="o">-</span><span class="mi">6</span><span class="p">:]))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>status: ERROR
+    labels = ds["privacy_maskk"]          # typo -- no such column
+  File "/home/jbaggett/miniconda3/envs/ds776_env/lib/python3.10/site-packages/datasets/arrow_dataset.py", line 2858, in __getitem__
+    return Column(self, key)
+  File "/home/jbaggett/miniconda3/envs/ds776_env/lib/python3.10/site-packages/datasets/arrow_dataset.py", line 656, in __init__
+    raise ValueError(f"Column '{column_name}' doesn't exist.")
+ValueError: Column 'privacy_maskk' doesn't exist.
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=461897b6"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Seconds, your own traceback, nothing submitted and nothing charged. <code>smoke=True</code> means
+<em>only</em> rehearse — it is the call to make while you are still writing the script.</p>
+<p>Note what the rehearsal does and does not prove. It ran 64 rows for one epoch, so it
+tells you the script is <strong>sound</strong>: imports resolve, columns exist, shapes match, it
+reaches the end. It tells you nothing about whether the model is any good. Those are
+separate questions and it is worth keeping them separate.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=53c2347e"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="A-real-job">A real job<a class="anchor-link" href="#A-real-job">¶</a></h3><p><code>ner_job.py</code> trains the token classifier at three training-set sizes and reports
+entity-level precision, recall and F1 for each. Three training runs is more than you
+want to babysit — a reasonable thing to submit and walk away from.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:job" id="cell-id=89037e7b">
+<div class="input">
+<div class="prompt input_prompt">In [9]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">job</span> <span class="o">=</span> <span class="n">submit</span><span class="p">(</span><span class="s2">"ner_job.py"</span><span class="p">,</span> <span class="n">gpu</span><span class="o">=</span><span class="s2">"6gb"</span><span class="p">,</span> <span class="n">max_minutes</span><span class="o">=</span><span class="mi">25</span><span class="p">,</span> <span class="n">assignment</span><span class="o">=</span><span class="s2">"l07"</span><span class="p">)</span>
+<span class="n">job</span><span class="o">.</span><span class="n">wait</span><span class="p">()</span>
+
+<span class="n">m</span> <span class="o">=</span> <span class="n">job</span><span class="o">.</span><span class="n">metrics</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"status </span><span class="si">{</span><span class="n">job</span><span class="o">.</span><span class="n">status</span><span class="p">()</span><span class="si">}</span><span class="s2">   billed </span><span class="si">{</span><span class="n">job</span><span class="o">.</span><span class="n">minutes</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> min   "</span>
+      <span class="sa">f</span><span class="s2">"peak VRAM </span><span class="si">{</span><span class="n">m</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'peak_vram_gb'</span><span class="p">)</span><span class="si">}</span><span class="s2"> GB</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'train rows'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'P'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'R'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'F1'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'train s'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">m</span><span class="p">[</span><span class="s2">"curve"</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'train_rows'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'precision'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;7.3f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'recall'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;7.3f</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'f1'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;7.3f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'train_seconds'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;8.1f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>running on your NVIDIA GeForce RTX 5090 (34.2 GB)
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>status COMPLETED   billed 0.41 min   peak VRAM 2.15 GB
+
+train rows       P       R      F1  train s
+       250   0.073   0.026   0.038      2.4
+      1000   0.416   0.545   0.472      3.1
+      4000   0.801   0.869   0.834     11.8
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=b387cb8c"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="Reading-the-three-columns">Reading the three columns<a class="anchor-link" href="#Reading-the-three-columns">¶</a></h3><p>This is the first time the course scores anything with <strong>precision</strong> and <strong>recall</strong> rather
+than plain accuracy, and they are what every comparison from here on turns on.</p>
+<p>Your model says "these characters are a first name." Two ways to be wrong: it flags
+something that is not one (a <strong>false positive</strong>), or it misses one that is (a <strong>false
+negative</strong>).</p>
+<ul>
+<li><strong>Precision</strong> = of everything you flagged, how much was right. <em>When it speaks, can I
+trust it?</em></li>
+<li><strong>Recall</strong> = of everything that was there, how much did you find. <em>Did it miss anything?</em></li>
+<li><strong>F1</strong> = the harmonic mean of the two, <code>2PR / (P + R)</code>. One number instead of two, which
+is convenient and occasionally misleading.</li>
+</ul>
+<p><strong>They trade off.</strong> Flag everything and recall approaches 1.0 while precision collapses;
+flag only what you are certain of and the reverse happens. Which one you want is a question
+about consequences, not about models — and in Activity 6 you will meet an arm with the best
+F1 and the <em>second</em>-best recall, on a task where a miss is a disclosure and a false alarm is
+an inconvenience. Choosing by F1 there is a defensible-looking mistake.</p>
+<p>The curve is the result worth keeping. These are the numbers from the run above, on a
+GPU:</p>
+<table>
+<thead>
+<tr>
+<th>train rows</th>
+<th>P</th>
+<th>R</th>
+<th>F1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>250</td>
+<td>0.073</td>
+<td>0.026</td>
+<td><strong>0.038</strong></td>
+</tr>
+<tr>
+<td>1,000</td>
+<td>0.416</td>
+<td>0.545</td>
+<td><strong>0.472</strong></td>
+</tr>
+<tr>
+<td>4,000</td>
+<td>0.801</td>
+<td>0.869</td>
+<td><strong>0.834</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Your numbers will not match these exactly, and that is not a mistake.</strong> Here is the
+identical script on three different machines:</p>
+<table>
+<thead>
+<tr>
+<th>train rows</th>
+<th>laptop CPU</th>
+<th>course pool (T4)</th>
+<th>an RTX 5090</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>250</td>
+<td>0.032</td>
+<td>0.045</td>
+<td>0.038</td>
+</tr>
+<tr>
+<td>1,000</td>
+<td><strong>0.538</strong></td>
+<td><strong>0.452</strong></td>
+<td><strong>0.472</strong></td>
+</tr>
+<tr>
+<td>4,000</td>
+<td>0.852</td>
+<td>0.864</td>
+<td>0.834</td>
+</tr>
+</tbody>
+</table>
+<p>Same code, same data, same seed. The 1,000-row figure spans 0.086 across the three. Nothing
+about the model changed — floating-point addition is not associative, different hardware
+sums in a different order, and across two epochs that difference compounds into a visibly
+different model.</p>
+<p>So: a run is reproducible on the <strong>same</strong> hardware, and only roughly reproducible across
+hardware. The shape of the curve is the finding; the third decimal place is not. Quote your
+own output, and be suspicious of any paper that reports three decimals without saying what
+it ran on.</p>
+<p>Worth noting what the time column would say, too: that 4,000-row fit takes <strong>11 s</strong> on the
+5090, <strong>65 s</strong> on the pool's T4, and <strong>415 s</strong> on a laptop CPU. All three get you the same
+answer. Only one of them is worth waiting for if you are iterating.</p>
+<p>At 250 documents the model is useless — it has learned almost nothing. Four times the
+data takes it to 0.472. Four times again takes it to 0.834, and the curve is still
+climbing steeply at the right edge.</p>
+<p>Two readings of that, both useful:</p>
+<p><strong>The binding constraint is labelled data, not the model.</strong> Same architecture, same
+hyperparameters, same eval set in all three runs. Everything that changed was how many
+annotated documents it saw. When an extraction model underperforms, "get more labels" is
+usually a better move than "try a bigger model" — and it is the expensive one, which is
+why the schema approach is attractive.</p>
+<p><strong>Zero is a plausible-looking number.</strong> If you had run only the 250-row configuration you
+would have reported F1 0.038 and concluded the method does not work. It works; you
+underfed it.</p>
+<p>The whole sweep peaked at <strong>2.15 GB</strong> of VRAM and billed about a third of a minute. That is the
+other thing to notice about this kind of job: it is small. The reason to submit it is
+convenience, not necessity. Week 11 is where the job becomes the only way the work can
+happen at all.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=2397add1"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Q6.1</strong> — Your 4,000-row model reaches F1 0.834. The schema-constrained LLM in section 5 needed no labels. Suppose annotating one document costs $0.50 of someone's time, and the LLM costs about $0.15 per 1,000 documents at inference. At what document volume does fine-tuning become the cheaper option? Show the arithmetic.</p>
+<p><em>Count the one-time cost of labels against a per-document cost that never stops. There is a crossover and it is not where most people guess.</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered celltag_answer:Q6.1" id="cell-id=7988f18e"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>[Q6.1]</p>
+<p><em>your answer here</em></p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=d66fd1f7"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="Where-this-goes-next">Where this goes next<a class="anchor-link" href="#Where-this-goes-next">¶</a></h2><p>You now have both mechanisms and, more importantly, the failure modes:</p>
+<ul>
+<li>A token classifier predicts one label per <strong>token</strong>, while your annotations are
+<strong>character ranges</strong>. Converting between them with a containment test instead of an
+overlap test is a silent, catastrophic bug — 0.092 against 0.940 on the same model.</li>
+<li><code>B-</code>/<code>I-</code> is not bureaucracy. Without it, adjacent same-type entities merge, and a
+popular model demonstrates this at 0.994 confidence.</li>
+<li>A trained extractor cannot be asked for a type it was not trained on. A schema can
+name any type you like, and schema compliance is now effectively solved.</li>
+<li>Four hand-picked sentences are a demonstration, not an evaluation. You have a
+prediction on record; the activity will test it on 500 documents.</li>
+<li>Labels, not architecture, were the binding constraint on the learning curve.</li>
+</ul>
+<p><strong>Activity 6</strong> puts all of it to work: you write <code>align_labels</code> yourself, fine-tune a
+classifier for eight PII types, build the schema for the LLM arm, and score all of it —
+plus a regex floor — against one fixed gold standard. Then you argue for one of them.</p>
+<p>The regex is in there for a reason. One of the eight types is extracted better by four
+lines of <code>re</code> than by any neural model in this course, and finding out which is part of
+the point.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:cleanup" id="cell-id=25c95eb1">
+<div class="input">
+<div class="prompt input_prompt">In [10]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># tidy up the demo file</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="n">Path</span><span class="p">(</span><span class="s2">"broken_demo.py"</span><span class="p">)</span><span class="o">.</span><span class="n">unlink</span><span class="p">(</span><span class="n">missing_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"ready for Activity 6"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>ready for Activity 6
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+</main>
+<footer>
+<p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-20</p>
+</footer>
+</body>
+</html>

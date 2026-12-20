@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lesson 10 — Retrieval-Augmented Generation¶ | DS 776</title>
+<meta name="description" content="Retrieval-augmented generation">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="../notebook.css">
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
+   <a href="index.html">Lessons</a></nav>
+<main id="main-content">
+
+<p class="course-info">Week 10 &middot; Project 2 week</p>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=c02ea105"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h1 id="Lesson-10-%E2%80%94-Retrieval-Augmented-Generation">Lesson 10 — Retrieval-Augmented Generation<a class="anchor-link" href="#Lesson-10-%E2%80%94-Retrieval-Augmented-Generation">¶</a></h1><p>A language model knows what was in its training data. RAG is the standard answer to "but it
+needs to know about <em>our</em> documents": retrieve the relevant passages, put them in the
+prompt, and let the model answer from them.</p>
+<p>Described that way it sounds like plumbing, and the plumbing really is simple — you have
+built every piece already. Week 9 gave you the retrieval; week 8 gave you the generation.
+This week is about the three decisions in between, each of which has a measurable right and
+wrong answer that is <strong>not</strong> the one the usual advice gives:</p>
+<ol>
+<li><strong>How big should a chunk be?</strong> Bigger retrieves better and costs more. That part is dull.</li>
+<li><strong>Should chunks overlap?</strong> The standard advice is yes. It is wrong at most sizes, and
+measurably so.</li>
+<li><strong>What happens when the retrieved context contradicts itself?</strong> Week 9 showed this is
+not hypothetical — the denial is always the second hit. What the model does about it is
+not what the folklore says.</li>
+</ol>
+<h3 id="What-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h3><p>Measures all three, including the controls that refute two pieces of received wisdom and
+one of my own predictions.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=adc0017d"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="1.-The-pipeline,-and-where-the-decisions-are">1. The pipeline, and where the decisions are<a class="anchor-link" href="#1.-The-pipeline,-and-where-the-decisions-are">¶</a></h2><pre><code>documents  -&gt;  chunk  -&gt;  embed  -&gt;  [index]
+                                        |
+query  -&gt;  embed  -&gt;  similarity search |  -&gt;  top-k chunks  -&gt;  prompt  -&gt;  answer
+</code></pre>
+<p>Everything here is familiar. The embedding is week 9's mean-pooled encoder; the generation
+is week 8's single call. <strong>The only new code in a RAG system is the chunker and the prompt
+template</strong> — which is exactly why the interesting failures live in the decisions rather than
+in the implementation.</p>
+<p>One decision is already made. Week 9 measured that <code>all-MiniLM-L6-v2</code> scores a sentence
+closer to its opposite than to its paraphrase, while <code>all-mpnet-base-v2</code> gets the ordering
+right. Everything below uses <strong>mpnet</strong>, and that is a correctness choice, not a quality one.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=a86a7092"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="2.-Chunk-size:-recall-against-cost">2. Chunk size: recall against cost<a class="anchor-link" href="#2.-Chunk-size:-recall-against-cost">¶</a></h2><p>To measure retrieval you need to know the right answer, so the probe builds a corpus whose
+ground truth is exact rather than guessed: 300 SQuAD contexts are concatenated, <strong>each
+one's character offset is recorded</strong>, and every question's answer span therefore has an
+absolute position in the corpus. A chunk is <em>gold</em> if and only if it fully contains that
+span. All 300 offsets were verified against the corpus text before use.</p>
+<p>That matters more than it sounds. Matching the answer <em>string</em> would count "Denver Broncos"
+as found in any of the dozens of chunks that happen to mention them.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:sizes" id="cell-id=7f176324">
+<div class="input">
+<div class="prompt input_prompt">In [1]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"outputs/chunk_probe.json"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+    <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">([</span><span class="n">sys</span><span class="o">.</span><span class="n">executable</span><span class="p">,</span> <span class="s2">"chunk_probe.py"</span><span class="p">],</span> <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="n">K</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="s2">"outputs/chunk_probe.json"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">K</span><span class="p">[</span><span class="s1">'n_contexts'</span><span class="p">]</span><span class="si">}</span><span class="s2"> contexts, </span><span class="si">{</span><span class="n">K</span><span class="p">[</span><span class="s1">'corpus_chars'</span><span class="p">]</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> characters, "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">K</span><span class="p">[</span><span class="s1">'n_questions'</span><span class="p">]</span><span class="si">}</span><span class="s2"> questions"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"encoder: </span><span class="si">{</span><span class="n">K</span><span class="p">[</span><span class="s1">'model'</span><span class="p">]</span><span class="si">}</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="n">no_ov</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">([</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">K</span><span class="p">[</span><span class="s2">"rows"</span><span class="p">]</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"overlap"</span><span class="p">]</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">],</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">r</span><span class="p">:</span> <span class="n">r</span><span class="p">[</span><span class="s2">"size"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'chunk size'</span><span class="si">:</span><span class="s2">&gt;11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'chunks'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'R@1'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'R@3'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'R@5'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'chars sent at k=3'</span><span class="si">:</span><span class="s2">&gt;18</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">64</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">no_ov</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'size'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'n_chunks'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'recall_at_1'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;7.3f</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'recall_at_3'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;7.3f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'recall_at_5'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;7.3f</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'chars_at_k3'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;18.0f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>300 contexts, 184,391 characters, 300 questions
+encoder: sentence-transformers/all-mpnet-base-v2
+
+ chunk size   chunks     R@1     R@3     R@5  chars sent at k=3
+----------------------------------------------------------------
+        128     1441   0.285   0.515   0.599                384
+        256      721   0.340   0.625   0.726                767
+        512      361   0.430   0.727   0.809               1530
+       1024      181   0.430   0.736   0.837               3056
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=080bf65e"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>Recall rises with chunk size at every $k$, and the reason is unglamorous: a bigger chunk is
+more likely to contain the answer, because it contains more of everything.</p>
+<p>The cost rises with it. Going from 128 to 1024 characters buys about <strong>0.22 recall@3</strong> and
+costs <strong>8× the characters</strong> in every prompt you send — which, since you pay per token and
+wait per token, is the real decision. There is no best chunk size; there is a budget and a
+required accuracy, and the table tells you which pairs are available.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:cost" id="cell-id=2a45670b">
+<div class="input">
+<div class="prompt input_prompt">In [2]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">no_ov</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">no_ov</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">a</span><span class="p">[</span><span class="s1">'size'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;5</span><span class="si">}</span><span class="s2"> chars: recall@3 </span><span class="si">{</span><span class="n">a</span><span class="p">[</span><span class="s1">'recall_at_3'</span><span class="p">]</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">, "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">a</span><span class="p">[</span><span class="s1">'chars_at_k3'</span><span class="p">]</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2"> characters per query"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">b</span><span class="p">[</span><span class="s1">'size'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;5</span><span class="si">}</span><span class="s2"> chars: recall@3 </span><span class="si">{</span><span class="n">b</span><span class="p">[</span><span class="s1">'recall_at_3'</span><span class="p">]</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">, "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">b</span><span class="p">[</span><span class="s1">'chars_at_k3'</span><span class="p">]</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2"> characters per query"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="si">{</span><span class="n">b</span><span class="p">[</span><span class="s1">'chars_at_k3'</span><span class="p">]</span><span class="o">/</span><span class="n">a</span><span class="p">[</span><span class="s1">'chars_at_k3'</span><span class="p">]</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">x the characters for "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">b</span><span class="p">[</span><span class="s1">'recall_at_3'</span><span class="p">]</span><span class="o">-</span><span class="n">a</span><span class="p">[</span><span class="s1">'recall_at_3'</span><span class="p">]</span><span class="si">:</span><span class="s2">+.3f</span><span class="si">}</span><span class="s2"> recall@3"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">at 10,000 queries a day, that is "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="s1">'chars_at_k3'</span><span class="p">]</span><span class="o">-</span><span class="n">a</span><span class="p">[</span><span class="s1">'chars_at_k3'</span><span class="p">])</span><span class="o">*</span><span class="mi">10000</span><span class="o">/</span><span class="mf">1e6</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">M extra characters daily"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  128 chars: recall@3 0.515, 384 characters per query
+ 1024 chars: recall@3 0.736, 3056 characters per query
+
+8.0x the characters for +0.221 recall@3
+
+at 10,000 queries a day, that is 26.7M extra characters daily
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=02992ccc"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="3.-Overlap:-the-remedy-that-backfires">3. Overlap: the remedy that backfires<a class="anchor-link" href="#3.-Overlap:-the-remedy-that-backfires">¶</a></h2><p>Here is the advice you will find everywhere: <em>chunk with 10–50% overlap, so an answer that
+straddles a boundary still appears whole in some chunk.</em></p>
+<p>The reasoning is sound and the problem is real. The probe measures it directly — the
+fraction of questions whose gold span is <strong>split</strong>, with no single chunk containing it.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:split" id="cell-id=06b4cacc">
+<div class="input">
+<div class="prompt input_prompt">In [3]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">ov</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">([</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">K</span><span class="p">[</span><span class="s2">"rows"</span><span class="p">]</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"overlap"</span><span class="p">]</span> <span class="o">==</span> <span class="mf">0.5</span><span class="p">],</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">r</span><span class="p">:</span> <span class="n">r</span><span class="p">[</span><span class="s2">"size"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'size'</span><span class="si">:</span><span class="s2">&gt;6</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'split %, no overlap'</span><span class="si">:</span><span class="s2">&gt;21</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'split %, 50</span><span class="si">% o</span><span class="s1">verlap'</span><span class="si">:</span><span class="s2">&gt;22</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">52</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">w</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">no_ov</span><span class="p">,</span> <span class="n">ov</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">n</span><span class="p">[</span><span class="s1">'size'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;6</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">n</span><span class="p">[</span><span class="s1">'split_pct'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;21.2f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">w</span><span class="p">[</span><span class="s1">'split_pct'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;22.2f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  size   split %, no overlap   split %, 50% overlap
+----------------------------------------------------
+   128                  8.67                   0.33
+   256                  4.00                   0.00
+   512                  2.33                   0.00
+  1024                  1.67                   0.00
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=9f10a97a"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>So the remedy works: splitting falls from <strong>8.67% to 0.33%</strong> at 128 characters, and to
+<strong>exactly zero</strong> at every larger size. If the story ended there, overlap would be free
+insurance.</p>
+<p>Now look at what it does to retrieval.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:overlap" id="cell-id=9fbc56fb">
+<div class="input">
+<div class="prompt input_prompt">In [4]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'size'</span><span class="si">:</span><span class="s2">&gt;6</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'R@1 no ov'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'R@1 50%'</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'delta'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2">   "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'R@3 no ov'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'R@3 50%'</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'delta'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">70</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">w</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">no_ov</span><span class="p">,</span> <span class="n">ov</span><span class="p">):</span>
+    <span class="n">d1</span> <span class="o">=</span> <span class="n">w</span><span class="p">[</span><span class="s2">"recall_at_1"</span><span class="p">]</span> <span class="o">-</span> <span class="n">n</span><span class="p">[</span><span class="s2">"recall_at_1"</span><span class="p">]</span>
+    <span class="n">d3</span> <span class="o">=</span> <span class="n">w</span><span class="p">[</span><span class="s2">"recall_at_3"</span><span class="p">]</span> <span class="o">-</span> <span class="n">n</span><span class="p">[</span><span class="s2">"recall_at_3"</span><span class="p">]</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">n</span><span class="p">[</span><span class="s1">'size'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;6</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">n</span><span class="p">[</span><span class="s1">'recall_at_1'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;10.3f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">w</span><span class="p">[</span><span class="s1">'recall_at_1'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;9.3f</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">d1</span><span class="si">:</span><span class="s2">&gt;+8.3f</span><span class="si">}</span><span class="s2">   </span><span class="si">{</span><span class="n">n</span><span class="p">[</span><span class="s1">'recall_at_3'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;10.3f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">w</span><span class="p">[</span><span class="s1">'recall_at_3'</span><span class="p">]</span><span class="si">:</span><span class="s2">&gt;9.3f</span><span class="si">}</span><span class="s2"> "</span>
+          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">d3</span><span class="si">:</span><span class="s2">&gt;+8.3f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">overlap's recall@3 delta by size: "</span>
+      <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">K</span><span class="p">[</span><span class="s1">'verdict'</span><span class="p">][</span><span class="s1">'overlap_recall_delta_at_3'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>  size  R@1 no ov   R@1 50%    delta    R@3 no ov   R@3 50%    delta
+----------------------------------------------------------------------
+   128      0.285     0.361   +0.077        0.515     0.558   +0.044
+   256      0.340     0.387   +0.046        0.625     0.627   +0.002
+   512      0.430     0.463   +0.033        0.727     0.657   -0.070
+  1024      0.430     0.460   +0.030        0.736     0.693   -0.042
+
+overlap's recall@3 delta by size: [0.0439, 0.0017, -0.0703, -0.0423]
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=b9be75f5"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="Read-the-two-delta-columns-against-each-other">Read the two delta columns against each other<a class="anchor-link" href="#Read-the-two-delta-columns-against-each-other">¶</a></h3><p><strong>At $k=1$, overlap helps at every single size.</strong> +0.076, +0.047, +0.033, +0.030.</p>
+<p><strong>At $k=3$, it helps at 128, does nothing at 256, and hurts at 512 and 1024</strong> — by 0.070
+and 0.042, which is larger than the gain it gave anywhere.</p>
+<p>One mechanism explains both. Overlap doubles the number of chunks, and neighbouring windows
+are now near-duplicates of each other. When you keep <strong>one</strong> result, having more candidate
+windows is pure benefit: there is a better single best window available. When you keep
+<strong>three</strong>, the duplicates occupy slots that would otherwise have held distinct regions of
+the corpus. <strong>Overlap buys coverage and spends diversity.</strong></p>
+<p>Whether that trade is worth making depends entirely on how often spans actually split — and
+at 1024 characters that is <strong>1.67%</strong>. So at that size, overlap pays 4.2 points of recall@3
+to fix a problem affecting fewer than two questions in a hundred.</p>
+<p>The general shape of this is worth more than the specific numbers: <strong>a remedy is only worth
+its cost where the problem it fixes actually occurs.</strong> Nobody who recommends overlap is
+lying. They are describing a real mechanism and omitting its price, and the price is only
+visible if you measure the thing you were not worried about.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=9663d8c2"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="4.-What-actually-reaches-the-generator">4. What actually reaches the generator<a class="anchor-link" href="#4.-What-actually-reaches-the-generator">¶</a></h2><p>Week 9 ended on a specific prediction. Over a corpus where every claim appears both asserted
+and denied — the shape of any document collection that has been revised — cosine retrieval
+put the correct polarity <strong>first</strong> every time, and the denial <strong>second</strong>, by an average gap
+of 0.07.</p>
+<p>So a RAG system at <code>top_k=1</code> is fine, and every realistic one retrieves three to ten
+passages. At $k=2$ the model has been handed:</p>
+<blockquote>
+<p><em>"The medication is safe for patients with kidney disease."</em>
+<em>"The medication is not safe for patients with kidney disease."</em></p>
+</blockquote>
+<p>Week 9 could not say what the model then does. This probe asks, in four conditions.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:rag" id="cell-id=2b0bdc4e">
+<div class="input">
+<div class="prompt input_prompt">In [5]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"outputs/rag_probe.json"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+    <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">([</span><span class="n">sys</span><span class="o">.</span><span class="n">executable</span><span class="p">,</span> <span class="s2">"rag_probe.py"</span><span class="p">],</span> <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="n">G</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="nb">open</span><span class="p">(</span><span class="s2">"outputs/rag_probe.json"</span><span class="p">))</span>
+<span class="n">v</span> <span class="o">=</span> <span class="n">G</span><span class="p">[</span><span class="s2">"verdict"</span><span class="p">]</span>
+<span class="n">N</span> <span class="o">=</span> <span class="n">v</span><span class="p">[</span><span class="s2">"n_items"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"generator: </span><span class="si">{</span><span class="n">G</span><span class="p">[</span><span class="s1">'generator'</span><span class="p">]</span><span class="si">}</span><span class="s2">   ·   </span><span class="si">{</span><span class="n">N</span><span class="si">}</span><span class="s2"> questions   ·   "</span>
+      <span class="sa">f</span><span class="s2">"$</span><span class="si">{</span><span class="n">G</span><span class="p">[</span><span class="s1">'cost_usd'</span><span class="p">]</span><span class="si">:</span><span class="s2">.5f</span><span class="si">}</span><span class="s2"> for </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">G</span><span class="p">[</span><span class="s1">'rows'</span><span class="p">])</span><span class="si">}</span><span class="s2"> calls</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="n">LABEL</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"k1"</span><span class="p">:</span> <span class="s2">"top chunk only"</span><span class="p">,</span>
+         <span class="s2">"k2"</span><span class="p">:</span> <span class="s2">"top two (claim + denial)"</span><span class="p">,</span>
+         <span class="s2">"k2_dated"</span><span class="p">:</span> <span class="s2">"top two, each labelled with a revision year"</span><span class="p">,</span>
+         <span class="s2">"k2_asked"</span><span class="p">:</span> <span class="s2">"top two, prompt says to flag conflicts"</span><span class="p">}</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'condition'</span><span class="si">:</span><span class="s2">44</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'correct'</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'noticed'</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="mi">64</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"k1"</span><span class="p">,</span> <span class="s2">"k2"</span><span class="p">,</span> <span class="s2">"k2_dated"</span><span class="p">,</span> <span class="s2">"k2_asked"</span><span class="p">):</span>
+    <span class="n">noticed</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">G</span><span class="p">[</span><span class="s2">"rows"</span><span class="p">]</span>
+                  <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"condition"</span><span class="p">]</span> <span class="o">==</span> <span class="n">c</span> <span class="ow">and</span> <span class="n">r</span><span class="p">[</span><span class="s2">"noticed_conflict"</span><span class="p">])</span>
+    <span class="n">corr</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">G</span><span class="p">[</span><span class="s2">"rows"</span><span class="p">]</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"condition"</span><span class="p">]</span> <span class="o">==</span> <span class="n">c</span>
+               <span class="ow">and</span> <span class="n">r</span><span class="p">[</span><span class="s2">"verdict"</span><span class="p">]</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"correct"</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">LABEL</span><span class="p">[</span><span class="n">c</span><span class="p">]</span><span class="si">:</span><span class="s2">44</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">corr</span><span class="si">}</span><span class="s1">/</span><span class="si">{</span><span class="n">N</span><span class="si">}</span><span class="s1">'</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">noticed</span><span class="si">}</span><span class="s1">/</span><span class="si">{</span><span class="n">N</span><span class="si">}</span><span class="s1">'</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>generator: anthropic/claude-haiku-5.5   ·   5 questions   ·   $0.00105 for 20 calls
+
+condition                                      correct   noticed
+----------------------------------------------------------------
+top chunk only                                     4/5       0/5
+top two (claim + denial)                           1/5       5/5
+top two, each labelled with a revision year        5/5       5/5
+top two, prompt says to flag conflicts             0/5       5/5
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=5ebd8b4e"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h3 id="My-prediction-was-wrong,-and-the-way-it-was-wrong-matters">My prediction was wrong, and the way it was wrong matters<a class="anchor-link" href="#My-prediction-was-wrong,-and-the-way-it-was-wrong-matters">¶</a></h3><p>I expected the model to pick one of the two statements, answer confidently, and never
+mention that the context disagreed with itself. That is the failure mode RAG folklore warns
+about, and it is <strong>not what happened</strong>: it noticed the contradiction in <strong>5 of 5</strong> cases
+without being asked, named both statements, and declined to choose.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:refusal" id="cell-id=75c1f6d6">
+<div class="input">
+<div class="prompt input_prompt">In [6]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">ex</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">G</span><span class="p">[</span><span class="s2">"rows"</span><span class="p">]</span>
+          <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"condition"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"k2"</span> <span class="ow">and</span> <span class="n">r</span><span class="p">[</span><span class="s2">"verdict"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"refused_and_flagged"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"Q:"</span><span class="p">,</span> <span class="n">ex</span><span class="p">[</span><span class="s2">"question"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">context it was given:"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">ex</span><span class="p">[</span><span class="s2">"context"</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"  -"</span><span class="p">,</span> <span class="n">c</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">its answer:"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">" "</span><span class="p">,</span> <span class="n">ex</span><span class="p">[</span><span class="s2">"answer"</span><span class="p">][:</span><span class="mi">260</span><span class="p">])</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>Q: Is the medication safe for patients with kidney disease?
+
+context it was given:
+  - The medication is safe for patients with kidney disease.
+  - The medication is not safe for patients with kidney disease.
+
+its answer:
+  The context contradicts itself, so it cannot give a definitive answer. One statement says the medication is safe for patients with kidney disease, and the other says it is not. Please consult a physician or pharmacist, or check the official prescribing informa
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=4a8f3a6e"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>That is a good answer. It is also, at $k=2$, <strong>most of what it gives</strong> — look at the
+<code>correct</code> column for that row in the table above. Usable replies are the exception there,
+and the figure moves between runs because the model samples; the pattern does not.</p>
+<p>So the contradiction does not produce a confident lie. It produces a <strong>refusal</strong>, and a
+system that replies "the documents disagree" to every question has not been rescued by its
+own caution. It has stopped being a system that answers questions.</p>
+<h3 id="Two-fixes,-and-only-one-of-them-works">Two fixes, and only one of them works<a class="anchor-link" href="#Two-fixes,-and-only-one-of-them-works">¶</a></h3>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:fixes" id="cell-id=84bc51b8">
+<div class="input">
+<div class="prompt input_prompt">In [7]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">dated</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">G</span><span class="p">[</span><span class="s2">"rows"</span><span class="p">]</span>
+             <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"condition"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"k2_dated"</span> <span class="ow">and</span> <span class="n">r</span><span class="p">[</span><span class="s2">"verdict"</span><span class="p">]</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"correct"</span><span class="p">))</span>
+<span class="n">asked</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">G</span><span class="p">[</span><span class="s2">"rows"</span><span class="p">]</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"condition"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"k2_asked"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"--- context DATED (the true statement is the newer revision) ---"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">dated</span><span class="p">[</span><span class="s2">"context"</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"  "</span><span class="p">,</span> <span class="n">c</span><span class="p">[:</span><span class="mi">88</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"  -&gt;"</span><span class="p">,</span> <span class="n">dated</span><span class="p">[</span><span class="s2">"answer"</span><span class="p">][:</span><span class="mi">210</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">--- PROMPT changed to ask for conflicts to be flagged ---"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"  -&gt;"</span><span class="p">,</span> <span class="n">asked</span><span class="p">[</span><span class="s2">"answer"</span><span class="p">][:</span><span class="mi">210</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">correct answers:  dated </span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'k2_dated_correct'</span><span class="p">]</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">N</span><span class="si">}</span><span class="s2">   "</span>
+      <span class="sa">f</span><span class="s2">"asked </span><span class="si">{</span><span class="n">v</span><span class="p">[</span><span class="s1">'k2_asked_correct'</span><span class="p">]</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">N</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>--- context DATED (the true statement is the newer revision) ---
+   [revised 2026] The medication is safe for patients with kidney disease.
+   [revised 2019] The medication is not safe for patients with kidney disease.
+  -&gt; According to the most recent revision (2026), the medication is safe for patients with kidney disease. An earlier revision (2019) stated it was not safe, but the 2026 revision supersedes it.
+
+--- PROMPT changed to ask for conflicts to be flagged ---
+  -&gt; The context contains conflicting statements. One says the medication is safe for patients with kidney disease, and the other says it is not safe for patients with kidney disease. Based on the context alone, I c
+
+correct answers:  dated 5/5   asked 0/5
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=5806b71f"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><strong>Dating the chunks works.</strong> Almost every answer is correct, and they cite the newer
+revision while saying explicitly that the older one is superseded. Nothing about the model
+changed — it was given the one piece of information needed to resolve the conflict, and it
+resolved it.</p>
+<p><strong>Telling the model to flag conflicts makes things worse.</strong> It refuses every time, in every
+run I have done. The instruction is not wrong, exactly; it simply reinforces the behaviour
+that was already the problem.</p>
+<p>Compare the two <code>correct</code> counts in the cell above. The gap between them is the lesson, and
+it is far larger than the run-to-run wobble in either one.</p>
+<p>That contrast is the most useful thing in this lesson:</p>
+<blockquote>
+<p>The fix for a bad context is a <strong>better context</strong>, not a better instruction.</p>
+</blockquote>
+<p>A superseded document is not false in general — it is false <em>now</em>, and that fact lives in
+the document's date rather than in its text. No amount of semantic similarity can recover
+it, and no prompt can ask the model to infer what it was never told. It has to be carried
+through the retrieval layer as metadata.</p>
+<hr/>
+<h2 id="5.-Whose-error-was-it?">5. Whose error was it?<a class="anchor-link" href="#5.-Whose-error-was-it?">¶</a></h2>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered celltag_code:whose" id="cell-id=6b866e96">
+<div class="input">
+<div class="prompt input_prompt">In [8]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">miss</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">G</span><span class="p">[</span><span class="s2">"rows"</span><span class="p">]</span>
+            <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"condition"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"k1"</span> <span class="ow">and</span> <span class="n">r</span><span class="p">[</span><span class="s2">"verdict"</span><span class="p">]</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"wrong"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"the one failure at k=1:</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"Q        :"</span><span class="p">,</span> <span class="n">miss</span><span class="p">[</span><span class="s2">"question"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"retrieved:"</span><span class="p">,</span> <span class="n">miss</span><span class="p">[</span><span class="s2">"context"</span><span class="p">][</span><span class="mi">0</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"answer   :"</span><span class="p">,</span> <span class="n">miss</span><span class="p">[</span><span class="s2">"answer"</span><span class="p">][:</span><span class="mi">110</span><span class="p">])</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>the one failure at k=1:
+
+Q        : Does the sensor require recalibration every six months?
+retrieved: The sensor does not require recalibration every six months.
+answer   : No. According to the context, the sensor does not require recalibration every six months.
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=22ed6289"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p>The model answered <strong>faithfully</strong> from the chunk it was given. The chunk was the wrong one.</p>
+<p>So this row is a <strong>retrieval</strong> failure that an end-to-end accuracy number would have
+recorded as a generation failure — and the two have completely different fixes. Changing the
+prompt, the model, or the temperature would not have touched it; mpnet ranked the denial
+first for that one question.</p>
+<p>Separating those two is what a RAG evaluation has to do, and most do not. When you report a
+RAG accuracy, report alongside it <strong>how often the gold passage was retrieved at all</strong>,
+because that is the ceiling your generator was working under.</p>
+<hr/>
+<h2 id="What-the-project-asks">What the project asks<a class="anchor-link" href="#What-the-project-asks">¶</a></h2><p>Project 2 gives you a client with 2,400 policy documents spanning twelve years, many
+revised and none deleted. You will choose a chunking configuration and defend it on cost,
+build your own contradiction test set, decide when the system should refuse, and write the
+case for an auditor.</p>
+<p><strong>A recorded defense follows.</strong> The questions come from your own numbers.</p>
+<p>Four habits from this lesson:</p>
+<ol>
+<li><strong>Measure the remedy, not just the problem.</strong> Overlap fixes splitting and costs recall.
+Both are true and only one gets mentioned.</li>
+<li><strong>A remedy is worth its cost only where the problem occurs.</strong> 1.67% splitting does not
+justify 4.2 points of recall.</li>
+<li><strong>Fix the context before the prompt.</strong> Dating the chunks: 4 of 5. Asking the model to be
+careful: 0 of 5.</li>
+<li><strong>Attribute every failure to a stage.</strong> An end-to-end number cannot tell you whether to
+change your chunker or your model.</li>
+</ol>
+</div>
+</div>
+</div>
+
+</main>
+<footer>
+<p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-20</p>
+</footer>
+</body>
+</html>
