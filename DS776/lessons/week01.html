@@ -73,11 +73,100 @@ functions. Everything here is the standard library you would use at work.</p>
 </div>
 </div>
 </div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=665a3715"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<hr/>
+<h2 id="1.-First,-build-the-intuition-%E2%80%94-without-writing-anything">1. First, build the intuition — without writing anything<a class="anchor-link" href="#1.-First,-build-the-intuition-%E2%80%94-without-writing-anything">¶</a></h2><p>You have probably met neural networks once, in a week of a machine-learning course. That is
+enough to recognise the words and not enough to have a feel for what a hidden layer <em>does</em>.
+Before writing a line of PyTorch, spend twenty minutes getting that feel in a tool that draws
+the answer for you.</p>
+<p><strong>This is not a detour.</strong> The first exercise fits a wiggly one-dimensional curve, which is
+the same <em>kind</em> of problem this notebook fits below — ours is
+<code>2·sin(x) + 0.5·x·cos(1.5x)</code> rather than an M, but the question is identical: how much
+network does a curve like this need? The architecture you settle on is the one you will
+write in code. Treat it as the design step.</p>
+<h3 id="a)-Fitting-the-M-curve">a) Fitting the M curve<a class="anchor-link" href="#a)-Fitting-the-M-curve">¶</a></h3><p>Carnegie Mellon maintain a one-dimensional version of the Neural Network Playground, built
+for exactly this kind of curve fitting.</p>
+<p><strong><a href="https://www.cs.cmu.edu/~pvirtue/tfp/#activation=tanh&amp;batchSize=10&amp;dataset=circle&amp;regDataset=reg-saw&amp;learningRate=0.03&amp;regularizationRate=0&amp;noise=50&amp;networkShape=4&amp;seed=0.50727&amp;showTestData=false&amp;discretize=false&amp;percTrainData=50&amp;x=true&amp;collectStats=false&amp;problem=regression&amp;initZero=false&amp;hideText=false">Open the pre-configured version →</a></strong></p>
+<p>Focus on the <strong>structure of the network</strong> — layers and neurons per layer. Press play to
+train. Answer these before you reveal anything:</p>
+<ol>
+<li>Does a single hidden layer with 4 neurons <strong>reliably</strong> fit the curve? <em>Reliably</em> means it
+nearly always converges to the right shape when you retrain. Small networks often get
+stuck in local minima that fit badly.</li>
+<li>Try two hidden layers. Is it reliable now? How many neurons do you need? Does it converge
+faster if the layers are larger?</li>
+<li>Can adding still more neurons and layers improve the fit or the reliability further?</li>
+<li>Drop the <strong>ratio of training to test data</strong> to 10%, then fit a complex network. What
+happens to the curve? Is it getting the general pattern, or memorising the wiggles in a
+small training set?</li>
+</ol>
+<details>
+<summary><strong>AFTER TRYING ON YOUR OWN, CLICK HERE TO REVEAL OUR ANSWERS.</strong></summary>
+<ol>
+<li>A single hidden layer of 4 neurons <em>can</em> fit the M curve well, but training usually gets
+stuck in a way that misses one or both peaks.</li>
+<li>With 6 and 2 neurons it sometimes fits well. With 6 and 6 it nearly always does, though
+it can be slow. With 8 and 8 it fits reliably and converges quickly.</li>
+<li>Going further does not help much — the fit is no better and convergence is no faster.</li>
+<li>With 4 hidden layers of 8 neurons each, the network chases the wiggles in the training
+data instead of the overall M shape. That is <strong>overfitting</strong>, and you will measure it in
+Activity 1 rather than just look at it.</li>
+</ol>
+</details>
+<h3 id="b)-The-same-thing,-as-a-decision-boundary">b) The same thing, as a decision boundary<a class="anchor-link" href="#b)-The-same-thing,-as-a-decision-boundary">¶</a></h3><p><strong><a href="https://playground.tensorflow.org/#activation=tanh&amp;batchSize=10&amp;dataset=circle&amp;regDataset=reg-plane&amp;learningRate=0.03&amp;regularizationRate=0.03&amp;noise=20&amp;networkShape=2&amp;seed=0.28517&amp;showTestData=false&amp;discretize=false&amp;percTrainData=80&amp;x=true&amp;y=true&amp;xTimesY=false&amp;xSquared=false&amp;ySquared=false&amp;cosX=false&amp;sinX=false&amp;cosY=false&amp;sinY=false&amp;collectStats=false&amp;problem=classification&amp;initZero=false&amp;hideText=false">Open the classification version →</a></strong></p>
+<p>This is the original two-dimensional playground, set to separate two rings of points. Choose
+<strong>the simplest network that reliably classifies most of the points</strong>, then:</p>
+<ol>
+<li>Turn on <strong>L2 regularization</strong> at 0.03 and retrain. What changes about the boundary?
+(Regularization penalises large weights; it gets its own lesson later.)</li>
+<li>Switch the activation to <strong>ReLU</strong> with no regularization. Better or worse? Different how?</li>
+<li>Make the network much more complex. Can you see the boundary become <em>wiggly</em> as it works
+to separate individual points?</li>
+</ol>
+<details>
+<summary><strong>AFTER TRYING ON YOUR OWN, CLICK HERE TO REVEAL OUR ANSWERS.</strong></summary>
+<ol>
+<li>We settled on two hidden layers with 6 and 2 neurons. Nothing is magic about that — many
+architectures work here, because the dataset is simple. With regularization the boundary
+becomes smoother and more circular; it is preventing the network from memorising details
+of the training points.</li>
+<li>With ReLU the boundary is less smooth and visibly made of straight line segments. That is
+what ReLU is: a piecewise-linear function, so a network of them draws piecewise-linear
+shapes.</li>
+<li>Try four hidden layers of six neurons. The boundary gets more irregular as the larger
+network bends around individual points — the same overfitting as question 4 above, seen
+as a boundary rather than a curve.</li>
+</ol>
+</details>
+<h3 id="The-one-thing-neither-tool-will-tell-you">The one thing neither tool will tell you<a class="anchor-link" href="#The-one-thing-neither-tool-will-tell-you">¶</a></h3><p>Both have an activation dropdown including <strong>Linear</strong>. Set it, give the network four hidden
+layers, and train.</p>
+<p>It does no better than no hidden layer at all. Stacking linear layers gives you another
+linear layer — a chain of matrix multiplications collapses into one matrix multiplication,
+however long the chain. <strong>Depth buys nothing on its own.</strong> What lets a network bend is the
+nonlinear function between the layers, and in the code below that function is the single
+line <code>nn.ReLU()</code>.</p>
+<p>Three things to carry into the notebook:</p>
+<ol>
+<li><strong>No hidden layer means a straight line.</strong> However many parameters.</li>
+<li><strong>Depth without a nonlinearity is still a straight line.</strong> <code>nn.ReLU()</code> is not decoration.</li>
+<li><strong>A network fits a curve by summing simple bends.</strong> Watch for this below: the curve you
+are fitting is smooth and trigonometric, and a ReLU network approximates it with a chain
+of straight segments — the same piecewise-linear shape you saw in the boundary in (b).
+More neurons means more segments, and a closer approximation.</li>
+</ol>
+<p><em>If you want the textbook alongside this, it is ISLP Chapter 10. The playground will give you
+more intuition in twenty minutes than the chapter will in an hour, which is why it comes
+first.</em></p>
+</div>
+</div>
+</div>
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=42423a1f"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="1.-A-problem-worth-fitting">1. A problem worth fitting<a class="anchor-link" href="#1.-A-problem-worth-fitting">¶</a></h2><p>We'll fit a curve shaped roughly like the letter <strong>M</strong>. It is nonlinear enough that a
+<h2 id="2.-A-problem-worth-fitting">2. A problem worth fitting<a class="anchor-link" href="#2.-A-problem-worth-fitting">¶</a></h2><p>We'll fit a curve shaped roughly like the letter <strong>M</strong>. It is nonlinear enough that a
 straight line has no chance, and small enough to train in seconds on a CPU.</p>
 <p>The orange curve below is the truth. The blue points are what we actually observe: the
 truth plus noise. The model only ever sees the points.</p>
@@ -149,7 +238,7 @@ truth plus noise. The model only ever sees the points.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="2.-Shapes">2. Shapes<a class="anchor-link" href="#2.-Shapes">¶</a></h2><p>If you take one practical thing from this lesson, make it this: <strong>most PyTorch errors are
+<h2 id="3.-Shapes">3. Shapes<a class="anchor-link" href="#3.-Shapes">¶</a></h2><p>If you take one practical thing from this lesson, make it this: <strong>most PyTorch errors are
 shape errors.</strong></p>
 <p>A PyTorch model expects its input to be a batch, with shape <code>[batch_size, n_features]</code>.
 Our <code>x_train</code> is a flat vector of 400 numbers, shape <code>[400]</code>. Each example has exactly one
@@ -234,7 +323,7 @@ the training loop iterates over.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="3.-The-model">3. The model<a class="anchor-link" href="#3.-The-model">¶</a></h2><p>Two equivalent ways to define the same network: two hidden layers of eight units each,
+<h2 id="4.-The-model">4. The model<a class="anchor-link" href="#4.-The-model">¶</a></h2><p>Two equivalent ways to define the same network: two hidden layers of eight units each,
 with <code>Tanh</code> activations between them.</p>
 <p><code>nn.Sequential</code> is compact and fine for a stack of layers. A subclass of <code>nn.Module</code> takes
 three more lines but is what you'll use for anything that isn't a simple stack — and it's
@@ -361,7 +450,7 @@ Work it out on paper before looking at the summary above.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="4.-What-backward()-actually-does">4. What <code>backward()</code> actually does<a class="anchor-link" href="#4.-What-backward()-actually-does">¶</a></h2><p>Training needs to know, for every parameter, <em>which way to move it</em> to make the loss
+<h2 id="5.-What-backward()-actually-does">5. What <code>backward()</code> actually does<a class="anchor-link" href="#5.-What-backward()-actually-does">¶</a></h2><p>Training needs to know, for every parameter, <em>which way to move it</em> to make the loss
 smaller. That's the gradient, and PyTorch computes it for you.</p>
 <p>When a tensor has <code>requires_grad=True</code>, PyTorch records every operation applied to it.
 Calling <code>.backward()</code> on the final result walks that record backward and fills in <code>.grad</code>
@@ -441,7 +530,7 @@ ends with <code>optimizer.zero_grad()</code>.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="5.-The-training-loop">5. The training loop<a class="anchor-link" href="#5.-The-training-loop">¶</a></h2><p>Three ingredients, then five steps.</p>
+<h2 id="6.-The-training-loop">6. The training loop<a class="anchor-link" href="#6.-The-training-loop">¶</a></h2><p>Three ingredients, then five steps.</p>
 <ul>
 <li>a <strong>model</strong>, which makes predictions</li>
 <li>a <strong>loss function</strong>, which scores how wrong they are</li>
@@ -652,7 +741,7 @@ exists because of what you are looking at right now.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="6.-Does-it-actually-fit?">6. Does it actually fit?<a class="anchor-link" href="#6.-Does-it-actually-fit?">¶</a></h2><p>Loss numbers are hard to interpret on their own. For a 1-D problem we can just look.</p>
+<h2 id="7.-Does-it-actually-fit?">7. Does it actually fit?<a class="anchor-link" href="#7.-Does-it-actually-fit?">¶</a></h2><p>Loss numbers are hard to interpret on their own. For a 1-D problem we can just look.</p>
 </div>
 </div>
 </div>
@@ -702,7 +791,7 @@ make this less likely. For now, notice that <strong>training is not deterministi
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="7.-Saving-your-work">7. Saving your work<a class="anchor-link" href="#7.-Saving-your-work">¶</a></h2><p>Training takes time; you don't want to repeat it. Save the parameters, not the model
+<h2 id="8.-Saving-your-work">8. Saving your work<a class="anchor-link" href="#8.-Saving-your-work">¶</a></h2><p>Training takes time; you don't want to repeat it. Save the parameters, not the model
 object — a <code>state_dict</code> is just a dictionary of tensors, and it loads into any instance of
 the same architecture.</p>
 </div>
