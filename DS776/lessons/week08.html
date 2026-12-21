@@ -7,6 +7,26 @@
 <meta name="description" content="Prompting, decoding, and tool use">
 <link rel="stylesheet" href="../styles.css">
 <link rel="stylesheet" href="../notebook.css">
+<script>
+  // Math in the lessons is written as $...$ in markdown cells. nbconvert's
+  // basic template ships no renderer, so without this it reaches the page as
+  // raw LaTeX. Scoped to .rendered_html -- markdown cells only -- so that a
+  // dollar amount printed in code output can never be mistaken for a formula.
+  // processEscapes makes a \$ written in the source render as a literal $.
+  window.MathJax = {
+    tex: {
+      inlineMath:  [['$', '$'], ['\(', '\)']],
+      displayMath: [['$$', '$$'], ['\[', '\]']],
+      processEscapes: true
+    },
+    options: {
+      ignoreHtmlClass: 'nomath|output|input_area|highlight'
+    },
+    chtml: { scale: 0.95 }
+  };
+</script>
+<script id="MathJax-script" async
+        src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -532,7 +552,7 @@ what the model is told cannot drift away from what actually runs.</p>
 <div class="prompt"></div>
 <div class="output_subarea output_stream output_stdout output_text">
 <pre>
-4 turns, 5 tool calls, $0.000582, 3.9s, stopped on its own
+4 turns, 5 tool calls, <span class="nomath">$</span>0.000582, 3.9s, stopped on its own
 answer: The total population across all cities is **1,277,470**. The table has 5 rows.
 
 I summed the `pop` column, since the column names `population` and `Population` didn't exist. I'm assuming `pop` holds city population, which seems likely but I haven't confirmed it.
@@ -577,7 +597,7 @@ always better than raising.</li>
 <li><strong>Turns and calls are different numbers.</strong> A single turn can request several tools at
 once, and cost tracks calls.</li>
 </ul>
-<h3 id="What-it-costs">What it costs<a class="anchor-link" href="#What-it-costs">¶</a></h3><p>Measured over four tasks on this table: about <strong>$0.0003 per task</strong>, 3 turns and 2 tool
+<h3 id="What-it-costs">What it costs<a class="anchor-link" href="#What-it-costs">¶</a></h3><p>Measured over four tasks on this table: about <strong><span class="nomath">$</span>0.0003 per task</strong>, 3 turns and 2 tool
 calls on average, 0 malformed calls, and every run stopped on its own. For twenty students
 doing ten runs each, that is about <strong>six cents</strong>.</p>
 <p>Do not generalise that figure. Every turn re-sends the entire conversation including all
@@ -615,7 +635,7 @@ next week.</li>
 </main>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-20</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-21</p>
 </footer>
 </body>
 </html>
