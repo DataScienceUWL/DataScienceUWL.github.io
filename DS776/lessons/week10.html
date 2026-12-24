@@ -20,7 +20,8 @@
       processEscapes: true
     },
     options: {
-      ignoreHtmlClass: 'nomath|output|input_area|highlight'
+      ignoreHtmlClass: 'nomath|output|input_area|highlight',
+      enableAssistiveMml: true
     },
     chtml: { scale: 0.95 }
   };
@@ -28,10 +29,30 @@
 <script id="MathJax-script" async
         src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
-<body>
+<body class="lesson">
 <a href="#main-content" class="skip-link">Skip to main content</a>
 <nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
    <a href="index.html">Lessons</a></nav>
+<div class="lesson-shell">
+<nav class="toc" aria-labelledby="toc-heading">
+<h2 id="toc-heading" class="toc-title">On this page</h2>
+<ol>
+<li><a href="#what-this-lesson-does">What this lesson does</a></li>
+<li><a href="#1-the-pipeline-and-where-the-decisions-are">1. The pipeline, and where the decisions are</a></li>
+<li><a href="#2-chunk-size-recall-against-cost">2. Chunk size: recall against cost</a></li>
+<li><a href="#3-overlap-the-remedy-that-backfires">3. Overlap: the remedy that backfires</a></li>
+<ol>
+<li><a href="#read-the-two-delta-columns-against-each-other">Read the two delta columns against each other</a></li>
+</ol>
+<li><a href="#4-what-actually-reaches-the-generator">4. What actually reaches the generator</a></li>
+<ol>
+<li><a href="#my-prediction-was-wrong-and-the-way-it-was-wrong-matters">My prediction was wrong, and the way it was wrong matters</a></li>
+<li><a href="#two-fixes-and-only-one-of-them-works">Two fixes, and only one of them works</a></li>
+</ol>
+<li><a href="#5-whose-error-was-it">5. Whose error was it?</a></li>
+<li><a href="#what-the-project-asks">What the project asks</a></li>
+</ol>
+</nav>
 <main id="main-content">
 
 <p class="course-info">Week 10 &middot; Project 2 week</p>
@@ -53,7 +74,7 @@ measurably so.</li>
 not hypothetical — the denial is always the second hit. What the model does about it is
 not what the folklore says.</li>
 </ol>
-<h3 id="What-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h3><p>Measures all three, including the controls that refute two pieces of received wisdom and
+<h2 id="what-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h2><p>Measures all three, including the controls that refute two pieces of received wisdom and
 one of my own predictions.</p>
 </div>
 </div>
@@ -62,7 +83,7 @@ one of my own predictions.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="1.-The-pipeline,-and-where-the-decisions-are">1. The pipeline, and where the decisions are<a class="anchor-link" href="#1.-The-pipeline,-and-where-the-decisions-are">¶</a></h2><pre><code>documents  -&gt;  chunk  -&gt;  embed  -&gt;  [index]
+<h2 id="1-the-pipeline-and-where-the-decisions-are">1. The pipeline, and where the decisions are<a class="anchor-link" href="#1.-The-pipeline,-and-where-the-decisions-are">¶</a></h2><pre><code>documents  -&gt;  chunk  -&gt;  embed  -&gt;  [index]
                                         |
 query  -&gt;  embed  -&gt;  similarity search |  -&gt;  top-k chunks  -&gt;  prompt  -&gt;  answer
 </code></pre>
@@ -80,7 +101,7 @@ right. Everything below uses <strong>mpnet</strong>, and that is a correctness c
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="2.-Chunk-size:-recall-against-cost">2. Chunk size: recall against cost<a class="anchor-link" href="#2.-Chunk-size:-recall-against-cost">¶</a></h2><p>To measure retrieval you need to know the right answer, so the probe builds a corpus whose
+<h2 id="2-chunk-size-recall-against-cost">2. Chunk size: recall against cost<a class="anchor-link" href="#2.-Chunk-size:-recall-against-cost">¶</a></h2><p>To measure retrieval you need to know the right answer, so the probe builds a corpus whose
 ground truth is exact rather than guessed: 300 SQuAD contexts are concatenated, <strong>each
 one's character offset is recorded</strong>, and every question's answer span therefore has an
 absolute position in the corpus. A chunk is <em>gold</em> if and only if it fully contains that
@@ -191,7 +212,7 @@ at 10,000 queries a day, that is 26.7M extra characters daily
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="3.-Overlap:-the-remedy-that-backfires">3. Overlap: the remedy that backfires<a class="anchor-link" href="#3.-Overlap:-the-remedy-that-backfires">¶</a></h2><p>Here is the advice you will find everywhere: <em>chunk with 10–50% overlap, so an answer that
+<h2 id="3-overlap-the-remedy-that-backfires">3. Overlap: the remedy that backfires<a class="anchor-link" href="#3.-Overlap:-the-remedy-that-backfires">¶</a></h2><p>Here is the advice you will find everywhere: <em>chunk with 10–50% overlap, so an answer that
 straddles a boundary still appears whole in some chunk.</em></p>
 <p>The reasoning is sound and the problem is real. The probe measures it directly — the
 fraction of questions whose gold span is <strong>split</strong>, with no single chunk containing it.</p>
@@ -281,7 +302,7 @@ overlap's recall@3 delta by size: [0.0439, 0.0017, -0.0703, -0.0423]
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=b9be75f5"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="Read-the-two-delta-columns-against-each-other">Read the two delta columns against each other<a class="anchor-link" href="#Read-the-two-delta-columns-against-each-other">¶</a></h3><p><strong>At $k=1$, overlap helps at every single size.</strong> +0.076, +0.047, +0.033, +0.030.</p>
+<h3 id="read-the-two-delta-columns-against-each-other">Read the two delta columns against each other<a class="anchor-link" href="#Read-the-two-delta-columns-against-each-other">¶</a></h3><p><strong>At $k=1$, overlap helps at every single size.</strong> +0.076, +0.047, +0.033, +0.030.</p>
 <p><strong>At $k=3$, it helps at 128, does nothing at 256, and hurts at 512 and 1024</strong> — by 0.070
 and 0.042, which is larger than the gain it gave anywhere.</p>
 <p>One mechanism explains both. Overlap doubles the number of chunks, and neighbouring windows
@@ -303,7 +324,7 @@ visible if you measure the thing you were not worried about.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="4.-What-actually-reaches-the-generator">4. What actually reaches the generator<a class="anchor-link" href="#4.-What-actually-reaches-the-generator">¶</a></h2><p>Week 9 ended on a specific prediction. Over a corpus where every claim appears both asserted
+<h2 id="4-what-actually-reaches-the-generator">4. What actually reaches the generator<a class="anchor-link" href="#4.-What-actually-reaches-the-generator">¶</a></h2><p>Week 9 ended on a specific prediction. Over a corpus where every claim appears both asserted
 and denied — the shape of any document collection that has been revised — cosine retrieval
 put the correct polarity <strong>first</strong> every time, and the denial <strong>second</strong>, by an average gap
 of 0.07.</p>
@@ -369,7 +390,7 @@ top two, prompt says to flag conflicts             0/5       5/5
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=5ebd8b4e"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="My-prediction-was-wrong,-and-the-way-it-was-wrong-matters">My prediction was wrong, and the way it was wrong matters<a class="anchor-link" href="#My-prediction-was-wrong,-and-the-way-it-was-wrong-matters">¶</a></h3><p>I expected the model to pick one of the two statements, answer confidently, and never
+<h3 id="my-prediction-was-wrong-and-the-way-it-was-wrong-matters">My prediction was wrong, and the way it was wrong matters<a class="anchor-link" href="#My-prediction-was-wrong,-and-the-way-it-was-wrong-matters">¶</a></h3><p>I expected the model to pick one of the two statements, answer confidently, and never
 mention that the context disagreed with itself. That is the failure mode RAG folklore warns
 about, and it is <strong>not what happened</strong>: it noticed the contradiction in <strong>5 of 5</strong> cases
 without being asked, named both statements, and declined to choose.</p>
@@ -421,7 +442,7 @@ and the figure moves between runs because the model samples; the pattern does no
 <p>So the contradiction does not produce a confident lie. It produces a <strong>refusal</strong>, and a
 system that replies "the documents disagree" to every question has not been rescued by its
 own caution. It has stopped being a system that answers questions.</p>
-<h3 id="Two-fixes,-and-only-one-of-them-works">Two fixes, and only one of them works<a class="anchor-link" href="#Two-fixes,-and-only-one-of-them-works">¶</a></h3>
+<h3 id="two-fixes-and-only-one-of-them-works">Two fixes, and only one of them works<a class="anchor-link" href="#Two-fixes,-and-only-one-of-them-works">¶</a></h3>
 </div>
 </div>
 </div>
@@ -486,7 +507,7 @@ the document's date rather than in its text. No amount of semantic similarity ca
 it, and no prompt can ask the model to infer what it was never told. It has to be carried
 through the retrieval layer as metadata.</p>
 <hr/>
-<h2 id="5.-Whose-error-was-it?">5. Whose error was it?<a class="anchor-link" href="#5.-Whose-error-was-it?">¶</a></h2>
+<h2 id="5-whose-error-was-it">5. Whose error was it?<a class="anchor-link" href="#5.-Whose-error-was-it?">¶</a></h2>
 </div>
 </div>
 </div>
@@ -533,7 +554,7 @@ first for that one question.</p>
 RAG accuracy, report alongside it <strong>how often the gold passage was retrieved at all</strong>,
 because that is the ceiling your generator was working under.</p>
 <hr/>
-<h2 id="What-the-project-asks">What the project asks<a class="anchor-link" href="#What-the-project-asks">¶</a></h2><p>Project 2 gives you a client with 2,400 policy documents spanning twelve years, many
+<h2 id="what-the-project-asks">What the project asks<a class="anchor-link" href="#What-the-project-asks">¶</a></h2><p>Project 2 gives you a client with 2,400 policy documents spanning twelve years, many
 revised and none deleted. You will choose a chunking configuration and defend it on cost,
 build your own contradiction test set, decide when the system should refuse, and write the
 case for an auditor.</p>
@@ -553,10 +574,15 @@ change your chunker or your model.</li>
 </div>
 </div>
 
+<nav class="pager" aria-label="Lesson navigation">
+<a class="pager-prev" rel="prev" href="week09.html"><span class="pager-dir">&larr; Previous</span><span class="pager-label">Week 9: Embeddings: similarity, search, and grouping</span></a>
+<a class="pager-next" rel="next" href="week11.html"><span class="pager-dir">Next &rarr;</span><span class="pager-label">Week 11: Parameter-efficient fine-tuning with LoRA</span></a>
+</nav>
 </main>
+</div>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-21</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-24</p>
 </footer>
 </body>
 </html>

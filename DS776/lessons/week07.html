@@ -20,7 +20,8 @@
       processEscapes: true
     },
     options: {
-      ignoreHtmlClass: 'nomath|output|input_area|highlight'
+      ignoreHtmlClass: 'nomath|output|input_area|highlight',
+      enableAssistiveMml: true
     },
     chtml: { scale: 0.95 }
   };
@@ -28,10 +29,28 @@
 <script id="MathJax-script" async
         src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
-<body>
+<body class="lesson">
 <a href="#main-content" class="skip-link">Skip to main content</a>
 <nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
    <a href="index.html">Lessons</a></nav>
+<div class="lesson-shell">
+<nav class="toc" aria-labelledby="toc-heading">
+<h2 id="toc-heading" class="toc-title">On this page</h2>
+<ol>
+<li><a href="#1-one-label-per-token">1. One label per token</a></li>
+<li><a href="#2-bio-tagging-and-the-case-it-exists-for">2. BIO tagging, and the case it exists for</a></li>
+<li><a href="#3-character-offsets-are-where-this-actually-breaks">3. Character offsets are where this actually breaks</a></li>
+<li><a href="#4-what-a-trained-extractor-can-and-cannot-do">4. What a trained extractor can and cannot do</a></li>
+<li><a href="#5-asking-for-a-schema-instead">5. Asking for a schema instead</a></li>
+<li><a href="#6-when-the-work-does-not-fit-on-your-desk">6. When the work does not fit on your desk</a></li>
+<ol>
+<li><a href="#the-rehearsal">The rehearsal</a></li>
+<li><a href="#a-real-job">A real job</a></li>
+<li><a href="#reading-the-three-columns">Reading the three columns</a></li>
+</ol>
+<li><a href="#where-this-goes-next">Where this goes next</a></li>
+</ol>
+</nav>
 <main id="main-content">
 
 <p class="course-info">Week 7</p>
@@ -94,7 +113,7 @@ comfortably on your own machine. You will lean on it in week 11.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="1.-One-label-per-token">1. One label per token<a class="anchor-link" href="#1.-One-label-per-token">¶</a></h2><p>The only structural difference between last week's model and this week's is the shape
+<h2 id="1-one-label-per-token">1. One label per token<a class="anchor-link" href="#1.-One-label-per-token">¶</a></h2><p>The only structural difference between last week's model and this week's is the shape
 of what comes out. Same encoder, same checkpoint — different head.</p>
 </div>
 </div>
@@ -174,7 +193,7 @@ describe <em>words</em> — or more precisely, character ranges — and your mod
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="2.-BIO-tagging,-and-the-case-it-exists-for">2. BIO tagging, and the case it exists for<a class="anchor-link" href="#2.-BIO-tagging,-and-the-case-it-exists-for">¶</a></h2><p>With 4 entity types you do not use 4 labels; you use 9. Each type gets <strong>B-</strong> (this
+<h2 id="2-bio-tagging-and-the-case-it-exists-for">2. BIO tagging, and the case it exists for<a class="anchor-link" href="#2.-BIO-tagging,-and-the-case-it-exists-for">¶</a></h2><p>With 4 entity types you do not use 4 labels; you use 9. Each type gets <strong>B-</strong> (this
 token <em>begins</em> an entity) and <strong>I-</strong> (this token is <em>inside</em> one), plus a single <strong>O</strong>
 for everything else. So <code>PER, ORG, LOC, MISC</code> becomes</p>
 <pre><code>O, B-PER, I-PER, B-ORG, I-ORG, B-LOC, I-LOC, B-MISC, I-MISC
@@ -301,7 +320,7 @@ you could have written by accident. The 0.994 is not a measure of correctness.</
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="3.-Character-offsets-are-where-this-actually-breaks">3. Character offsets are where this actually breaks<a class="anchor-link" href="#3.-Character-offsets-are-where-this-actually-breaks">¶</a></h2><p>Your annotations are character ranges: <em>characters 4 through 10 of this document are a
+<h2 id="3-character-offsets-are-where-this-actually-breaks">3. Character offsets are where this actually breaks<a class="anchor-link" href="#3.-Character-offsets-are-where-this-actually-breaks">¶</a></h2><p>Your annotations are character ranges: <em>characters 4 through 10 of this document are a
 first name</em>. Your model predicts over tokens. To train, you must convert the first into
 the second — and tokenizers do not agree about what characters a token covers.</p>
 <p>Ask for <code>return_offsets_mapping=True</code> and compare three tokenizer families on one short
@@ -439,7 +458,7 @@ tests the shifted case directly.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="4.-What-a-trained-extractor-can-and-cannot-do">4. What a trained extractor can and cannot do<a class="anchor-link" href="#4.-What-a-trained-extractor-can-and-cannot-do">¶</a></h2><p>The CoNLL model above was trained on four types, annotated on 1990s Reuters newswire.
+<h2 id="4-what-a-trained-extractor-can-and-cannot-do">4. What a trained extractor can and cannot do<a class="anchor-link" href="#4.-What-a-trained-extractor-can-and-cannot-do">¶</a></h2><p>The CoNLL model above was trained on four types, annotated on 1990s Reuters newswire.
 Here is what that means in practice.</p>
 </div>
 </div>
@@ -573,7 +592,7 @@ Commit to an answer before you look.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="5.-Asking-for-a-schema-instead">5. Asking for a schema instead<a class="anchor-link" href="#5.-Asking-for-a-schema-instead">¶</a></h2><p>The mechanism is <code>response_format</code>. You supply a JSON Schema with
+<h2 id="5-asking-for-a-schema-instead">5. Asking for a schema instead<a class="anchor-link" href="#5.-Asking-for-a-schema-instead">¶</a></h2><p>The mechanism is <code>response_format</code>. You supply a JSON Schema with
 <code>"strict": true</code>, and the provider constrains decoding so the returned text must
 conform. You are not asking politely for JSON and hoping; the grammar is enforced
 during generation.</p>
@@ -700,7 +719,7 @@ it against your own numbers.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="6.-When-the-work-does-not-fit-on-your-desk">6. When the work does not fit on your desk<a class="anchor-link" href="#6.-When-the-work-does-not-fit-on-your-desk">¶</a></h2><p>Everything above ran on CPU in seconds. Training does not. This section introduces the
+<h2 id="6-when-the-work-does-not-fit-on-your-desk">6. When the work does not fit on your desk<a class="anchor-link" href="#6.-When-the-work-does-not-fit-on-your-desk">¶</a></h2><p>Everything above ran on CPU in seconds. Training does not. This section introduces the
 one call you will use whenever a job is too big for your laptop — including all of
 week 11, where it stops being optional.</p>
 <p>Start by asking what your own machine can do.</p>
@@ -769,7 +788,7 @@ more runs the entire course locally. If you have one, <code>doctor()</code> will
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=b4e2f877"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="The-rehearsal">The rehearsal<a class="anchor-link" href="#The-rehearsal">¶</a></h3><p>Submitting a broken script, waiting for a queue, and then reading a traceback is a
+<h3 id="the-rehearsal">The rehearsal<a class="anchor-link" href="#The-rehearsal">¶</a></h3><p>Submitting a broken script, waiting for a queue, and then reading a traceback is a
 miserable loop. So before anything is sent anywhere, the client runs your script
 <strong>locally, on CPU, on a mini-batch</strong>. Your script opts in by checking <code>smoke_mode()</code>:</p>
 <div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">ds776_jobs</span><span class="w"> </span><span class="kn">import</span> <span class="n">smoke_mode</span><span class="p">,</span> <span class="n">output_dir</span>
@@ -839,7 +858,7 @@ separate questions and it is worth keeping them separate.</p>
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=53c2347e"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="A-real-job">A real job<a class="anchor-link" href="#A-real-job">¶</a></h3><p><code>ner_job.py</code> trains the token classifier at three training-set sizes and reports
+<h3 id="a-real-job">A real job<a class="anchor-link" href="#A-real-job">¶</a></h3><p><code>ner_job.py</code> trains the token classifier at three training-set sizes and reports
 entity-level precision, recall and F1 for each. Three training runs is more than you
 want to babysit — a reasonable thing to submit and walk away from.</p>
 </div>
@@ -891,7 +910,7 @@ train rows       P       R      F1  train s
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=b387cb8c"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="Reading-the-three-columns">Reading the three columns<a class="anchor-link" href="#Reading-the-three-columns">¶</a></h3><p>This is the first time the course scores anything with <strong>precision</strong> and <strong>recall</strong> rather
+<h3 id="reading-the-three-columns">Reading the three columns<a class="anchor-link" href="#Reading-the-three-columns">¶</a></h3><p>This is the first time the course scores anything with <strong>precision</strong> and <strong>recall</strong> rather
 than plain accuracy, and they are what every comparison from here on turns on.</p>
 <p>Your model says "these characters are a first name." Two ways to be wrong: it flags
 something that is not one (a <strong>false positive</strong>), or it misses one that is (a <strong>false
@@ -913,10 +932,10 @@ GPU:</p>
 <table>
 <thead>
 <tr>
-<th>train rows</th>
-<th>P</th>
-<th>R</th>
-<th>F1</th>
+<th scope="col">train rows</th>
+<th scope="col">P</th>
+<th scope="col">R</th>
+<th scope="col">F1</th>
 </tr>
 </thead>
 <tbody>
@@ -945,10 +964,10 @@ identical script on three different machines:</p>
 <table>
 <thead>
 <tr>
-<th>train rows</th>
-<th>laptop CPU</th>
-<th>course pool (T4)</th>
-<th>an RTX 5090</th>
+<th scope="col">train rows</th>
+<th scope="col">laptop CPU</th>
+<th scope="col">course pool (T4)</th>
+<th scope="col">an RTX 5090</th>
 </tr>
 </thead>
 <tbody>
@@ -1022,7 +1041,7 @@ happen at all.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="Where-this-goes-next">Where this goes next<a class="anchor-link" href="#Where-this-goes-next">¶</a></h2><p>You now have both mechanisms and, more importantly, the failure modes:</p>
+<h2 id="where-this-goes-next">Where this goes next<a class="anchor-link" href="#Where-this-goes-next">¶</a></h2><p>You now have both mechanisms and, more importantly, the failure modes:</p>
 <ul>
 <li>A token classifier predicts one label per <strong>token</strong>, while your annotations are
 <strong>character ranges</strong>. Converting between them with a containment test instead of an
@@ -1070,10 +1089,15 @@ the point.</p>
 </div>
 </div>
 
+<nav class="pager" aria-label="Lesson navigation">
+<a class="pager-prev" rel="prev" href="week06.html"><span class="pager-dir">&larr; Previous</span><span class="pager-label">Week 6: Text classification: baseline, fine-tuned, zero-shot</span></a>
+<a class="pager-next" rel="next" href="week08.html"><span class="pager-dir">Next &rarr;</span><span class="pager-label">Week 8: Prompting, decoding, and tool use</span></a>
+</nav>
 </main>
+</div>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-21</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-24</p>
 </footer>
 </body>
 </html>

@@ -20,7 +20,8 @@
       processEscapes: true
     },
     options: {
-      ignoreHtmlClass: 'nomath|output|input_area|highlight'
+      ignoreHtmlClass: 'nomath|output|input_area|highlight',
+      enableAssistiveMml: true
     },
     chtml: { scale: 0.95 }
   };
@@ -28,10 +29,33 @@
 <script id="MathJax-script" async
         src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
-<body>
+<body class="lesson">
 <a href="#main-content" class="skip-link">Skip to main content</a>
 <nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
    <a href="index.html">Lessons</a></nav>
+<div class="lesson-shell">
+<nav class="toc" aria-labelledby="toc-heading">
+<h2 id="toc-heading" class="toc-title">On this page</h2>
+<ol>
+<li><a href="#what-this-lesson-does">What this lesson does</a></li>
+<li><a href="#1-what-an-embedding-actually-is">1. What an embedding actually is</a></li>
+<li><a href="#2-what-does-078-mean-measure-the-floor-first">2. What does 0.78 mean? Measure the floor first</a></li>
+<li><a href="#3-a-sentence-is-more-similar-to-its-opposite-than-to-its-paraphrase">3. A sentence is more similar to its opposite than to its paraphrase</a></li>
+<ol>
+<li><a href="#try-the-standard-remedy">Try the standard remedy</a></li>
+</ol>
+<li><a href="#4-what-this-does-to-search">4. What this does to search</a></li>
+<ol>
+<li><a href="#read-that-carefully-because-the-alarming-version-is-wrong">Read that carefully, because the alarming version is wrong</a></li>
+</ol>
+<li><a href="#5-and-to-grouping">5. And to grouping</a></li>
+<ol>
+<li><a href="#one-number-to-carry-forward">One number to carry forward</a></li>
+</ol>
+<li><a href="#6-what-it-costs">6. What it costs</a></li>
+<li><a href="#what-the-activity-asks">What the activity asks</a></li>
+</ol>
+</nav>
 <main id="main-content">
 
 <p class="course-info">Week 9</p>
@@ -47,7 +71,7 @@ this lesson comes before next week's project.</p>
 <p>The question the lesson actually answers is narrow and worth asking: <strong>what does a cosine
 similarity of 0.78 tell you?</strong> The answer turns out to be <em>less than you would like, and
 not what you would guess.</em></p>
-<h3 id="What-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h3><ol>
+<h2 id="what-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h2><ol>
 <li>Builds an embedding from scratch, so the one-line version stops being magic.</li>
 <li>Measures what similarity scores mean, against a floor.</li>
 <li>Finds that <strong>a sentence is more similar to its opposite than to its paraphrase.</strong></li>
@@ -61,7 +85,7 @@ not what you would guess.</em></p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="1.-What-an-embedding-actually-is">1. What an embedding actually is<a class="anchor-link" href="#1.-What-an-embedding-actually-is">¶</a></h2><p>A transformer gives you one vector per <em>token</em>. An embedding is one vector per <em>text</em>, so
+<h2 id="1-what-an-embedding-actually-is">1. What an embedding actually is<a class="anchor-link" href="#1.-What-an-embedding-actually-is">¶</a></h2><p>A transformer gives you one vector per <em>token</em>. An embedding is one vector per <em>text</em>, so
 something has to collapse the token dimension. The usual recipe is three lines:</p>
 <ol>
 <li>Run the encoder, giving <code>[batch, tokens, hidden]</code>.</li>
@@ -145,7 +169,7 @@ cat/tax sentences    : -0.0343
 score far higher than a cat and a tax deadline, which is the behaviour the whole technique
 rests on.</p>
 <hr/>
-<h2 id="2.-What-does-0.78-mean?-Measure-the-floor-first">2. What does 0.78 mean? Measure the floor first<a class="anchor-link" href="#2.-What-does-0.78-mean?-Measure-the-floor-first">¶</a></h2><p>Week 6 established that an accuracy is meaningless without a baseline. The same is true of
+<h2 id="2-what-does-078-mean-measure-the-floor-first">2. What does 0.78 mean? Measure the floor first<a class="anchor-link" href="#2.-What-does-0.78-mean?-Measure-the-floor-first">¶</a></h2><p>Week 6 established that an accuracy is meaningless without a baseline. The same is true of
 a similarity, and the baseline here is: <strong>what do two sentences score for merely both being
 English?</strong></p>
 <p>The probe measures three kinds of pair, ten of each:</p>
@@ -209,7 +233,7 @@ succeeded.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="3.-A-sentence-is-more-similar-to-its-opposite-than-to-its-paraphrase">3. A sentence is more similar to its opposite than to its paraphrase<a class="anchor-link" href="#3.-A-sentence-is-more-similar-to-its-opposite-than-to-its-paraphrase">¶</a></h2><p>Look at the first two rows again.</p>
+<h2 id="3-a-sentence-is-more-similar-to-its-opposite-than-to-its-paraphrase">3. A sentence is more similar to its opposite than to its paraphrase<a class="anchor-link" href="#3.-A-sentence-is-more-similar-to-its-opposite-than-to-its-paraphrase">¶</a></h2><p>Look at the first two rows again.</p>
 <p><strong>Negation pairs score 0.78. Paraphrase pairs score 0.59.</strong></p>
 <p>Sentences that mean <em>opposite</em> things are scored as more alike than sentences that mean
 <em>the same thing</em> — by about 0.19, which is a large margin in a space where unrelated text
@@ -281,7 +305,7 @@ every model — this is one 22.7M-parameter encoder, and Activity 8's first ques
 whether a larger one behaves the same way. The answer is worth having before you choose a
 model for next week's project, and it is not the answer you would guess from this table
 alone.</p>
-<h3 id="Try-the-standard-remedy">Try the standard remedy<a class="anchor-link" href="#Try-the-standard-remedy">¶</a></h3><p>The usual advice for any embedding pathology is to subtract the mean embedding. If the
+<h3 id="try-the-standard-remedy">Try the standard remedy<a class="anchor-link" href="#Try-the-standard-remedy">¶</a></h3><p>The usual advice for any embedding pathology is to subtract the mean embedding. If the
 problem were a constant offset, that would spread the scores and separate these cases.</p>
 </div>
 </div>
@@ -331,7 +355,7 @@ the origin; it does not change what the dimensions mean. "Just centre your embed
 advice that does not touch this problem, and now you have measured that rather than taken
 my word for it.</p>
 <hr/>
-<h2 id="4.-What-this-does-to-search">4. What this does to search<a class="anchor-link" href="#4.-What-this-does-to-search">¶</a></h2><p>So far this is a curiosity about sentence pairs. Here is why it is next week's problem.</p>
+<h2 id="4-what-this-does-to-search">4. What this does to search<a class="anchor-link" href="#4.-What-this-does-to-search">¶</a></h2><p>So far this is a curiosity about sentence pairs. Here is why it is next week's problem.</p>
 <p>The probe builds a corpus in which <strong>every claim appears twice, once asserted and once
 denied</strong> — the shape of every real document collection that has been revised, superseded or
 amended. Then it asks five questions.</p>
@@ -390,7 +414,7 @@ mean gap between a claim and its denial: 0.0721
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=246d0602"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="Read-that-carefully,-because-the-alarming-version-is-wrong">Read that carefully, because the alarming version is wrong<a class="anchor-link" href="#Read-that-carefully,-because-the-alarming-version-is-wrong">¶</a></h3><p><strong>Retrieval is not broken.</strong> The top hit had the correct polarity for every single query. I
+<h3 id="read-that-carefully-because-the-alarming-version-is-wrong">Read that carefully, because the alarming version is wrong<a class="anchor-link" href="#Read-that-carefully,-because-the-alarming-version-is-wrong">¶</a></h3><p><strong>Retrieval is not broken.</strong> The top hit had the correct polarity for every single query. I
 expected it to fail and it did not, and "embedding search returns the opposite of what you
 asked" would have been a satisfying claim and a false one.</p>
 <p>What is true is narrower and more awkward: <strong>the denial was the second hit every time</strong>,
@@ -411,7 +435,7 @@ week 10 starts.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="5.-And-to-grouping">5. And to grouping<a class="anchor-link" href="#5.-And-to-grouping">¶</a></h2><p>The same property shows up a third time. Cluster the ten statements and see what lands
+<h2 id="5-and-to-grouping">5. And to grouping<a class="anchor-link" href="#5.-And-to-grouping">¶</a></h2><p>The same property shows up a third time. Cluster the ten statements and see what lands
 together.</p>
 </div>
 </div>
@@ -470,7 +494,7 @@ claims</em>, this model will not give it to you — and, which is the part that 
 <strong>it will not warn you.</strong> Nothing in a cosine of 0.90 announces that it is measuring the
 wrong thing. You find out by constructing a case where you already know the answer, which
 is what this lesson did and what the activity asks you to do again.</p>
-<h3 id="One-number-to-carry-forward">One number to carry forward<a class="anchor-link" href="#One-number-to-carry-forward">¶</a></h3>
+<h3 id="one-number-to-carry-forward">One number to carry forward<a class="anchor-link" href="#One-number-to-carry-forward">¶</a></h3>
 </div>
 </div>
 </div>
@@ -507,7 +531,7 @@ the topical signal is about 11x the polarity signal
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="6.-What-it-costs">6. What it costs<a class="anchor-link" href="#6.-What-it-costs">¶</a></h2><p>Almost nothing, and that is worth knowing precisely because it shapes what designs are
+<h2 id="6-what-it-costs">6. What it costs<a class="anchor-link" href="#6.-What-it-costs">¶</a></h2><p>Almost nothing, and that is worth knowing precisely because it shapes what designs are
 available to you.</p>
 </div>
 </div>
@@ -555,7 +579,7 @@ bound. <code>GPU_BUDGET.md</code> records 28 s for 20,000 realistic documents on
 smaller card — a different workload on different hardware, and the figure to plan with. Both
 agree on the only claim being made: embedding is the cheapest thing here, by a wide margin.</p>
 <hr/>
-<h2 id="What-the-activity-asks">What the activity asks<a class="anchor-link" href="#What-the-activity-asks">¶</a></h2><p>Activity 8 gives you the probe and asks you to find out <strong>how far this goes</strong>:</p>
+<h2 id="what-the-activity-asks">What the activity asks<a class="anchor-link" href="#What-the-activity-asks">¶</a></h2><p>Activity 8 gives you the probe and asks you to find out <strong>how far this goes</strong>:</p>
 <ol>
 <li>Does a bigger embedding model fix negation? Measure it rather than assuming — and be
 ready for the result to change what you conclude from this lesson.</li>
@@ -577,10 +601,15 @@ actually bite you.</li>
 </div>
 </div>
 
+<nav class="pager" aria-label="Lesson navigation">
+<a class="pager-prev" rel="prev" href="week08.html"><span class="pager-dir">&larr; Previous</span><span class="pager-label">Week 8: Prompting, decoding, and tool use</span></a>
+<a class="pager-next" rel="next" href="week10.html"><span class="pager-dir">Next &rarr;</span><span class="pager-label">Week 10: Retrieval-augmented generation</span></a>
+</nav>
 </main>
+</div>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-21</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-24</p>
 </footer>
 </body>
 </html>

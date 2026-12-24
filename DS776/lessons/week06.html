@@ -20,7 +20,8 @@
       processEscapes: true
     },
     options: {
-      ignoreHtmlClass: 'nomath|output|input_area|highlight'
+      ignoreHtmlClass: 'nomath|output|input_area|highlight',
+      enableAssistiveMml: true
     },
     chtml: { scale: 0.95 }
   };
@@ -28,10 +29,24 @@
 <script id="MathJax-script" async
         src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
-<body>
+<body class="lesson">
 <a href="#main-content" class="skip-link">Skip to main content</a>
 <nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
    <a href="index.html">Lessons</a></nav>
+<div class="lesson-shell">
+<nav class="toc" aria-labelledby="toc-heading">
+<h2 id="toc-heading" class="toc-title">On this page</h2>
+<ol>
+<li><a href="#1-the-data-and-the-first-thing-to-check">1. The data, and the first thing to check</a></li>
+<li><a href="#2-arm-1-frozen-embeddings-and-logistic-regression">2. Arm 1 — frozen embeddings and logistic regression</a></li>
+<li><a href="#3-arm-2-fine-tuning-the-whole-model">3. Arm 2 — fine-tuning the whole model</a></li>
+<li><a href="#4-arm-3-an-llm-with-no-labels-at-all">4. Arm 3 — an LLM, with no labels at all</a></li>
+<li><a href="#5-the-number-that-looks-best-is-the-one-you-should-trust-least">5. The number that looks best is the one you should trust least</a></li>
+<li><a href="#6-the-label-is-not-the-construct">6. The label is not the construct</a></li>
+<li><a href="#7-putting-cost-and-latency-beside-accuracy">7. Putting cost and latency beside accuracy</a></li>
+<li><a href="#where-this-goes-next">Where this goes next</a></li>
+</ol>
+</nav>
 <main id="main-content">
 
 <p class="course-info">Week 6 &middot; Project 1 week</p>
@@ -46,9 +61,9 @@ reading the top row off a table.</p>
 <table>
 <thead>
 <tr>
-<th></th>
-<th>needs from you</th>
-<th>costs per document</th>
+<th scope="col"></th>
+<th scope="col">needs from you</th>
+<th scope="col">costs per document</th>
 </tr>
 </thead>
 <tbody>
@@ -111,7 +126,7 @@ number rather than an obviously broken one.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="1.-The-data,-and-the-first-thing-to-check">1. The data, and the first thing to check<a class="anchor-link" href="#1.-The-data,-and-the-first-thing-to-check">¶</a></h2><p>The corpus is ~28,000 news headlines, each labelled <code>1</code> for satirical (The Onion) or <code>0</code>
+<h2 id="1-the-data-and-the-first-thing-to-check">1. The data, and the first thing to check<a class="anchor-link" href="#1.-The-data,-and-the-first-thing-to-check">¶</a></h2><p>The corpus is ~28,000 news headlines, each labelled <code>1</code> for satirical (The Onion) or <code>0</code>
 for real (HuffPost). It ships with a <code>train</code> split and a <code>test</code> split.</p>
 <p><strong>Before using a split someone else made, check it.</strong></p>
 </div>
@@ -232,7 +247,7 @@ the more common label every time scores about 0.52.</strong> That is the floor. 
 see later has to be read against it — 0.60 would be nearly worthless, and the number alone
 would not tell you.</p>
 <hr/>
-<h2 id="2.-Arm-1-%E2%80%94-frozen-embeddings-and-logistic-regression">2. Arm 1 — frozen embeddings and logistic regression<a class="anchor-link" href="#2.-Arm-1-%E2%80%94-frozen-embeddings-and-logistic-regression">¶</a></h2><p>The cheapest thing that could work. Run each headline through a small pretrained model, take
+<h2 id="2-arm-1-frozen-embeddings-and-logistic-regression">2. Arm 1 — frozen embeddings and logistic regression<a class="anchor-link" href="#2.-Arm-1-%E2%80%94-frozen-embeddings-and-logistic-regression">¶</a></h2><p>The cheapest thing that could work. Run each headline through a small pretrained model, take
 the hidden states, average them over the real tokens, and fit a plain logistic regression on
 the resulting vectors. <strong>The language model is never trained</strong> — it is a fixed feature
 extractor, and all the learning happens in a linear classifier with a few hundred
@@ -312,7 +327,7 @@ ACCURACY: 0.7660
 <p>Fast and cheap, and well above the 0.52 floor. Everything after this has to beat it to
 justify its cost.</p>
 <hr/>
-<h2 id="3.-Arm-2-%E2%80%94-fine-tuning-the-whole-model">3. Arm 2 — fine-tuning the whole model<a class="anchor-link" href="#3.-Arm-2-%E2%80%94-fine-tuning-the-whole-model">¶</a></h2><p>Now the expensive option. Same base model, but every weight is updated by gradient descent
+<h2 id="3-arm-2-fine-tuning-the-whole-model">3. Arm 2 — fine-tuning the whole model<a class="anchor-link" href="#3.-Arm-2-%E2%80%94-fine-tuning-the-whole-model">¶</a></h2><p>Now the expensive option. Same base model, but every weight is updated by gradient descent
 on our 2,000 labelled headlines, and the classifier head is trained from scratch. This is
 what "fine-tuning" means, and it is the approach that was simply assumed to be correct for
 most of the last decade.</p>
@@ -407,7 +422,7 @@ ACCURACY: 0.8800
 labelled examples that somebody had to produce, and a training run. Both are one-time costs,
 and after them inference is free forever.</p>
 <hr/>
-<h2 id="4.-Arm-3-%E2%80%94-an-LLM,-with-no-labels-at-all">4. Arm 3 — an LLM, with no labels at all<a class="anchor-link" href="#4.-Arm-3-%E2%80%94-an-LLM,-with-no-labels-at-all">¶</a></h2><p>The third arm needs <strong>no training and no labels</strong>. We describe the task in words, constrain
+<h2 id="4-arm-3-an-llm-with-no-labels-at-all">4. Arm 3 — an LLM, with no labels at all<a class="anchor-link" href="#4.-Arm-3-%E2%80%94-an-LLM,-with-no-labels-at-all">¶</a></h2><p>The third arm needs <strong>no training and no labels</strong>. We describe the task in words, constrain
 the output to one of two strings with a JSON schema, and send 200 headlines to a commercial
 model.</p>
 <p>The prompt includes a few worked examples — <em>few-shot</em> prompting. Those examples come from
@@ -516,7 +531,7 @@ chance — and the conclusion drawn was "the LLM cannot do this task." The real 
 around 0.88 on the items it answered. One sentinel value in an error handler produced a
 confident, completely wrong lesson.</p>
 <hr/>
-<h2 id="5.-The-number-that-looks-best-is-the-one-you-should-trust-least">5. The number that looks best is the one you should trust least<a class="anchor-link" href="#5.-The-number-that-looks-best-is-the-one-you-should-trust-least">¶</a></h2>
+<h2 id="5-the-number-that-looks-best-is-the-one-you-should-trust-least">5. The number that looks best is the one you should trust least<a class="anchor-link" href="#5.-The-number-that-looks-best-is-the-one-you-should-trust-least">¶</a></h2>
 </div>
 </div>
 </div>
@@ -608,7 +623,7 @@ task.</p>
 denominator is not a measurement.</p>
 </blockquote>
 <hr/>
-<h2 id="6.-The-label-is-not-the-construct">6. The label is not the construct<a class="anchor-link" href="#6.-The-label-is-not-the-construct">¶</a></h2>
+<h2 id="6-the-label-is-not-the-construct">6. The label is not the construct<a class="anchor-link" href="#6.-The-label-is-not-the-construct">¶</a></h2>
 </div>
 </div>
 </div>
@@ -729,7 +744,7 @@ column, not a definition. The gap between <code>is_sarcastic</code> and "publish
 several points of accuracy and was visible in three headlines.</p>
 </blockquote>
 <hr/>
-<h2 id="7.-Putting-cost-and-latency-beside-accuracy">7. Putting cost and latency beside accuracy<a class="anchor-link" href="#7.-Putting-cost-and-latency-beside-accuracy">¶</a></h2>
+<h2 id="7-putting-cost-and-latency-beside-accuracy">7. Putting cost and latency beside accuracy<a class="anchor-link" href="#7.-Putting-cost-and-latency-beside-accuracy">¶</a></h2>
 </div>
 </div>
 </div>
@@ -798,7 +813,7 @@ nondeterminism alone, and in this run it was several points.</p>
 between any two arms is <strong>not something you should claim</strong>. Before you report that one approach beats another, ask whether the difference
 survives running it twice.</p>
 <hr/>
-<h2 id="Where-this-goes-next">Where this goes next<a class="anchor-link" href="#Where-this-goes-next">¶</a></h2>
+<h2 id="where-this-goes-next">Where this goes next<a class="anchor-link" href="#Where-this-goes-next">¶</a></h2>
 </div>
 </div>
 </div>
@@ -920,10 +935,15 @@ for you.</p>
 </div>
 </div>
 
+<nav class="pager" aria-label="Lesson navigation">
+<a class="pager-prev" rel="prev" href="week05.html"><span class="pager-dir">&larr; Previous</span><span class="pager-label">Week 5: Transformers and the Hugging Face ecosystem</span></a>
+<a class="pager-next" rel="next" href="week07.html"><span class="pager-dir">Next &rarr;</span><span class="pager-label">Week 7: Information extraction and structured output</span></a>
+</nav>
 </main>
+</div>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-21</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-24</p>
 </footer>
 </body>
 </html>

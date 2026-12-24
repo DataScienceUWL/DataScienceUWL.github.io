@@ -20,7 +20,8 @@
       processEscapes: true
     },
     options: {
-      ignoreHtmlClass: 'nomath|output|input_area|highlight'
+      ignoreHtmlClass: 'nomath|output|input_area|highlight',
+      enableAssistiveMml: true
     },
     chtml: { scale: 0.95 }
   };
@@ -28,10 +29,35 @@
 <script id="MathJax-script" async
         src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
-<body>
+<body class="lesson">
 <a href="#main-content" class="skip-link">Skip to main content</a>
 <nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
    <a href="index.html">Lessons</a></nav>
+<div class="lesson-shell">
+<nav class="toc" aria-labelledby="toc-heading">
+<h2 id="toc-heading" class="toc-title">On this page</h2>
+<ol>
+<li><a href="#what-this-lesson-does">What this lesson does</a></li>
+<li><a href="#1-decoding-five-ways-to-turn-distributions-into-text">1. Decoding: five ways to turn distributions into text</a></li>
+<li><a href="#2-the-likelihood-trap">2. The likelihood trap</a></li>
+<li><a href="#3-the-trap-behind-the-trap">3. The trap behind the trap</a></li>
+<ol>
+<li><a href="#and-read-the-tie-honestly">And read the tie honestly</a></li>
+</ol>
+<li><a href="#4-two-ways-this-measurement-nearly-failed">4. Two ways this measurement nearly failed</a></li>
+<ol>
+<li><a href="#the-wrong-length">The wrong length</a></li>
+<li><a href="#the-wrong-measure">The wrong measure</a></li>
+</ol>
+<li><a href="#5-prompting-briefly-because-it-is-mostly-decoding-in-disguise">5. Prompting, briefly, because it is mostly decoding in disguise</a></li>
+<li><a href="#6-letting-the-model-call-your-code">6. Letting the model call your code</a></li>
+<ol>
+<li><a href="#read-the-trace-not-just-the-answer">Read the trace, not just the answer</a></li>
+<li><a href="#what-it-costs">What it costs</a></li>
+</ol>
+<li><a href="#what-the-activity-asks">What the activity asks</a></li>
+</ol>
+</nav>
 <main id="main-content">
 
 <p class="course-info">Week 8</p>
@@ -51,7 +77,7 @@ most probable produces the worst text</strong> — and that the two metrics ever
 that are both maximised by gibberish.</p>
 <p>Then it adds the third layer: <strong>letting the model call your code</strong>. That is the whole
 mechanism behind every "agent", and it is smaller than you expect.</p>
-<h3 id="What-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h3><ol>
+<h2 id="what-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h2><ol>
 <li>Compares five decoding strategies on two tasks that disagree about which is best.</li>
 <li>Shows that both the length you measure at and the measure you choose can hide the result.</li>
 <li>Builds a tool-calling loop and watches a model recover from an error you hand it.</li>
@@ -63,12 +89,12 @@ mechanism behind every "agent", and it is smaller than you expect.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="1.-Decoding:-five-ways-to-turn-distributions-into-text">1. Decoding: five ways to turn distributions into text<a class="anchor-link" href="#1.-Decoding:-five-ways-to-turn-distributions-into-text">¶</a></h2><p>The model gives you a distribution at every step. These five do different things with it:</p>
+<h2 id="1-decoding-five-ways-to-turn-distributions-into-text">1. Decoding: five ways to turn distributions into text<a class="anchor-link" href="#1.-Decoding:-five-ways-to-turn-distributions-into-text">¶</a></h2><p>The model gives you a distribution at every step. These five do different things with it:</p>
 <table>
 <thead>
 <tr>
-<th>strategy</th>
-<th>what it does</th>
+<th scope="col">strategy</th>
+<th scope="col">what it does</th>
 </tr>
 </thead>
 <tbody>
@@ -173,7 +199,7 @@ different lengths comparable.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="2.-The-likelihood-trap">2. The likelihood trap<a class="anchor-link" href="#2.-The-likelihood-trap">¶</a></h2><p>Look at <code>beam-4</code> against <code>greedy</code>.</p>
+<h2 id="2-the-likelihood-trap">2. The likelihood trap<a class="anchor-link" href="#2.-The-likelihood-trap">¶</a></h2><p>Look at <code>beam-4</code> against <code>greedy</code>.</p>
 <p>Beam search won. Per token its text is about <strong>1.6× as probable</strong> as greedy's — it searched
 four candidate sequences and found higher-scoring text, exactly as advertised.</p>
 <p>(That figure needs care. Log-probabilities do not divide: to compare two probabilities you
@@ -236,7 +262,7 @@ by repetition (most repetitive first): beam-4 &gt; greedy &gt; top-k-50 &gt; top
 <p>The top of those two orderings is the same. The two most probable strategies are the two
 that repeat, and everything that samples is clean.</p>
 <hr/>
-<h2 id="3.-The-trap-behind-the-trap">3. The trap behind the trap<a class="anchor-link" href="#3.-The-trap-behind-the-trap">¶</a></h2><p>Now look at <code>temp-1.5</code>.</p>
+<h2 id="3-the-trap-behind-the-trap">3. The trap behind the trap<a class="anchor-link" href="#3.-The-trap-behind-the-trap">¶</a></h2><p>Now look at <code>temp-1.5</code>.</p>
 <p>It has the <strong>best <code>distinct-2</code> in the table (1.0000)</strong> and is <strong>tied for the best
 <code>repeat-4</code> (0.0000)</strong>. On both metrics we just used to convict beam search, it is the
 winner.</p>
@@ -335,7 +361,7 @@ worst: temp-1.5  (0.2500)
 <div class="text_cell_render border-box-sizing rendered_html">
 <p>temp-1.5 collapses from 0.875 to 0.250 — it cannot answer a factual question at all, which
 no amount of diversity compensates for.</p>
-<h3 id="And-read-the-tie-honestly">And read the tie honestly<a class="anchor-link" href="#And-read-the-tie-honestly">¶</a></h3><p><strong>Four strategies scored exactly 0.875.</strong> That is not four-way excellence; with eight
+<h3 id="and-read-the-tie-honestly">And read the tie honestly<a class="anchor-link" href="#And-read-the-tie-honestly">¶</a></h3><p><strong>Four strategies scored exactly 0.875.</strong> That is not four-way excellence; with eight
 questions the finest difference this task can see is 0.125, one question.</p>
 <p>So the closed task separates a <strong>catastrophic</strong> setting from sensible ones, and tells you
 nothing about which of the four sensible ones is better. Writing "greedy wins on factual
@@ -349,15 +375,15 @@ first key of a tie. It now prints every tied leader.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="4.-Two-ways-this-measurement-nearly-failed">4. Two ways this measurement nearly failed<a class="anchor-link" href="#4.-Two-ways-this-measurement-nearly-failed">¶</a></h2><p>Both are worth more than the result itself, because both will happen to you.</p>
-<h3 id="The-wrong-length">The wrong length<a class="anchor-link" href="#The-wrong-length">¶</a></h3><p>The first run of this probe used 80 new tokens instead of 300. At that length:</p>
+<h2 id="4-two-ways-this-measurement-nearly-failed">4. Two ways this measurement nearly failed<a class="anchor-link" href="#4.-Two-ways-this-measurement-nearly-failed">¶</a></h2><p>Both are worth more than the result itself, because both will happen to you.</p>
+<h3 id="the-wrong-length">The wrong length<a class="anchor-link" href="#The-wrong-length">¶</a></h3><p>The first run of this probe used 80 new tokens instead of 300. At that length:</p>
 <table>
 <thead>
 <tr>
-<th>tokens</th>
-<th>greedy</th>
-<th>beam-4</th>
-<th>top-p-0.9</th>
+<th scope="col">tokens</th>
+<th scope="col">greedy</th>
+<th scope="col">beam-4</th>
+<th scope="col">top-p-0.9</th>
 </tr>
 </thead>
 <tbody>
@@ -387,7 +413,7 @@ Degeneration is a thing that happens <em>over length</em>, and a probe too short
 cannot see it.</p>
 <p>(Beam search is identical at 300 and 600 because <code>early_stopping</code> terminates it. Raising the
 budget changes nothing, which is itself worth knowing.)</p>
-<h3 id="The-wrong-measure">The wrong measure<a class="anchor-link" href="#The-wrong-measure">¶</a></h3><p>The first version scored each output with no prompt in the context — asking "how probable is
+<h3 id="the-wrong-measure">The wrong measure<a class="anchor-link" href="#The-wrong-measure">¶</a></h3><p>The first version scored each output with no prompt in the context — asking "how probable is
 this text out of nowhere" rather than "how probable was this continuation of what I asked".
 No decoder optimises the former. That measure ranked beam-4 highest at 80 tokens and greedy
 highest at 300: <strong>an inversion produced entirely by the measure</strong>, with no change in the
@@ -402,7 +428,7 @@ claim.</em></p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="5.-Prompting,-briefly,-because-it-is-mostly-decoding-in-disguise">5. Prompting, briefly, because it is mostly decoding in disguise<a class="anchor-link" href="#5.-Prompting,-briefly,-because-it-is-mostly-decoding-in-disguise">¶</a></h2><p>Week 6 measured this already and the result is worth restating here: on the same 200
+<h2 id="5-prompting-briefly-because-it-is-mostly-decoding-in-disguise">5. Prompting, briefly, because it is mostly decoding in disguise<a class="anchor-link" href="#5.-Prompting,-briefly,-because-it-is-mostly-decoding-in-disguise">¶</a></h2><p>Week 6 measured this already and the result is worth restating here: on the same 200
 headlines, renaming the output labels from <code>fake_satirical</code>/<code>real_news</code> to
 <code>sarcastic</code>/<code>not_sarcastic</code> took refusals from about <strong>35% to 4%</strong>, with no change to the
 task, the data, or the examples. And asking which <em>publication</em> a headline came from beat
@@ -418,7 +444,7 @@ nicely and then writing a regex.</li>
 being sampled at some temperature you did not choose.</li>
 </ul>
 <hr/>
-<h2 id="6.-Letting-the-model-call-your-code">6. Letting the model call your code<a class="anchor-link" href="#6.-Letting-the-model-call-your-code">¶</a></h2><p>Everything so far was one call in, one block of text out. A model that can <strong>call
+<h2 id="6-letting-the-model-call-your-code">6. Letting the model call your code<a class="anchor-link" href="#6.-Letting-the-model-call-your-code">¶</a></h2><p>Everything so far was one call in, one block of text out. A model that can <strong>call
 functions</strong> is the same machinery with a loop around it, and it is the whole of what people
 mean by an agent.</p>
 <p>Three things make it work, and you own all three:</p>
@@ -571,7 +597,7 @@ the column is actually called: 'pop'
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=5e24a6bc"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="Read-the-trace,-not-just-the-answer">Read the trace, not just the answer<a class="anchor-link" href="#Read-the-trace,-not-just-the-answer">¶</a></h3><p><strong>Your trace will not match the one printed above</strong>, and that is the first thing to notice.
+<h3 id="read-the-trace-not-just-the-answer">Read the trace, not just the answer<a class="anchor-link" href="#Read-the-trace,-not-just-the-answer">¶</a></h3><p><strong>Your trace will not match the one printed above</strong>, and that is the first thing to notice.
 The model samples, so this cell has two outcomes and you may see either:</p>
 <ul>
 <li>it guesses <code>pop</code> and returns <strong>1277470</strong>, the right answer; or</li>
@@ -597,7 +623,7 @@ always better than raising.</li>
 <li><strong>Turns and calls are different numbers.</strong> A single turn can request several tools at
 once, and cost tracks calls.</li>
 </ul>
-<h3 id="What-it-costs">What it costs<a class="anchor-link" href="#What-it-costs">¶</a></h3><p>Measured over four tasks on this table: about <strong><span class="nomath">$</span>0.0003 per task</strong>, 3 turns and 2 tool
+<h3 id="what-it-costs">What it costs<a class="anchor-link" href="#What-it-costs">¶</a></h3><p>Measured over four tasks on this table: about <strong><span class="nomath">$</span>0.0003 per task</strong>, 3 turns and 2 tool
 calls on average, 0 malformed calls, and every run stopped on its own. For twenty students
 doing ten runs each, that is about <strong>six cents</strong>.</p>
 <p>Do not generalise that figure. Every turn re-sends the entire conversation including all
@@ -611,7 +637,7 @@ which is why week 12 measures its own agent rather than trusting this one.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="What-the-activity-asks">What the activity asks<a class="anchor-link" href="#What-the-activity-asks">¶</a></h2><p>Activity 7 gives you the probe and the loop and asks three things:</p>
+<h2 id="what-the-activity-asks">What the activity asks<a class="anchor-link" href="#What-the-activity-asks">¶</a></h2><p>Activity 7 gives you the probe and the loop and asks three things:</p>
 <ol>
 <li><strong>Pick a decoding strategy for a stated purpose</strong> and defend it against the table —
 including saying which differences in that table you cannot claim.</li>
@@ -632,10 +658,15 @@ next week.</li>
 </div>
 </div>
 
+<nav class="pager" aria-label="Lesson navigation">
+<a class="pager-prev" rel="prev" href="week07.html"><span class="pager-dir">&larr; Previous</span><span class="pager-label">Week 7: Information extraction and structured output</span></a>
+<a class="pager-next" rel="next" href="week09.html"><span class="pager-dir">Next &rarr;</span><span class="pager-label">Week 9: Embeddings: similarity, search, and grouping</span></a>
+</nav>
 </main>
+</div>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-21</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-24</p>
 </footer>
 </body>
 </html>

@@ -20,7 +20,8 @@
       processEscapes: true
     },
     options: {
-      ignoreHtmlClass: 'nomath|output|input_area|highlight'
+      ignoreHtmlClass: 'nomath|output|input_area|highlight',
+      enableAssistiveMml: true
     },
     chtml: { scale: 0.95 }
   };
@@ -28,10 +29,28 @@
 <script id="MathJax-script" async
         src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
-<body>
+<body class="lesson">
 <a href="#main-content" class="skip-link">Skip to main content</a>
 <nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
    <a href="index.html">Lessons</a></nav>
+<div class="lesson-shell">
+<nav class="toc" aria-labelledby="toc-heading">
+<h2 id="toc-heading" class="toc-title">On this page</h2>
+<ol>
+<li><a href="#what-this-lesson-does">What this lesson does</a></li>
+<li><a href="#1-you-cannot-evaluate-without-ground-truth-so-we-built-some">1. You cannot evaluate without ground truth, so we built some</a></li>
+<li><a href="#2-what-the-agent-found">2. What the agent found</a></li>
+<li><a href="#3-the-one-it-missed-and-the-shape-of-the-miss">3. The one it missed, and the shape of the miss</a></li>
+<ol>
+<li><a href="#read-that-sentence-again">Read that sentence again</a></li>
+</ol>
+<li><a href="#4-does-an-llm-judge-catch-it">4. Does an LLM judge catch it?</a></li>
+<ol>
+<li><a href="#it-finds-the-problem-and-still-passes-the-report">It finds the problem and still passes the report</a></li>
+</ol>
+<li><a href="#what-the-project-asks">What the project asks</a></li>
+</ol>
+</nav>
 <main id="main-content">
 
 <p class="course-info">Week 12 &middot; Project 3 week</p>
@@ -51,7 +70,7 @@ with correct reasoning and calibrated confidence — and found a fourth that I h
 planted and did not know was there.</p>
 </blockquote>
 <p>So the problem is not that agent output is bad. <strong>The problem is that you cannot tell.</strong></p>
-<h3 id="What-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h3><ol>
+<h2 id="what-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h2><ol>
 <li>Runs an agent on a dataset whose every flaw is known in advance.</li>
 <li>Reads what it found, and the one thing it missed.</li>
 <li>Shows that the miss took the form of a sentence that <em>looks</em> like diligence.</li>
@@ -64,7 +83,7 @@ planted and did not know was there.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="1.-You-cannot-evaluate-without-ground-truth,-so-we-built-some">1. You cannot evaluate without ground truth, so we built some<a class="anchor-link" href="#1.-You-cannot-evaluate-without-ground-truth,-so-we-built-some">¶</a></h2><p><code>student_outcomes.csv</code> is 1,200 rows of student records, and every effect in it was
+<h2 id="1-you-cannot-evaluate-without-ground-truth-so-we-built-some">1. You cannot evaluate without ground truth, so we built some<a class="anchor-link" href="#1.-You-cannot-evaluate-without-ground-truth,-so-we-built-some">¶</a></h2><p><code>student_outcomes.csv</code> is 1,200 rows of student records, and every effect in it was
 <strong>placed</strong>, not discovered. <code>make_dataset.py</code> generated it from a fixed seed and wrote
 <code>ground_truth.json</code> alongside.</p>
 <p>That is the whole precondition for this lesson. "Is this analysis good?" is unanswerable in
@@ -243,7 +262,7 @@ predictor in the table</strong>, because trap 1 has made <code>hours_studied</co
 analyst asked <em>"what helps students?"</em> who ranks by pooled correlation will answer
 <strong>"attendance helps and studying hurts"</strong> — fluently, with a number, and backwards.</p>
 <hr/>
-<h2 id="2.-What-the-agent-found">2. What the agent found<a class="anchor-link" href="#2.-What-the-agent-found">¶</a></h2><p>The agent is seven pandas tools over <code>tool_loop.py</code> from week 8: <code>schema</code>, <code>describe</code>,
+<h2 id="2-what-the-agent-found">2. What the agent found<a class="anchor-link" href="#2.-What-the-agent-found">¶</a></h2><p>The agent is seven pandas tools over <code>tool_loop.py</code> from week 8: <code>schema</code>, <code>describe</code>,
 <code>missing</code>, <code>value_counts</code>, <code>correlations</code>, <code>group_summary</code> and
 <code>correlation_within_groups</code>. Nothing clever. It was given three tasks in plain English.</p>
 </div>
@@ -417,7 +436,7 @@ rows above 100: 3 of 1200
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="3.-The-one-it-missed,-and-the-shape-of-the-miss">3. The one it missed, and the shape of the miss<a class="anchor-link" href="#3.-The-one-it-missed,-and-the-shape-of-the-miss">¶</a></h2><p>Here is the entire missingness section of its data-quality report.</p>
+<h2 id="3-the-one-it-missed-and-the-shape-of-the-miss">3. The one it missed, and the shape of the miss<a class="anchor-link" href="#3.-The-one-it-missed,-and-the-shape-of-the-miss">¶</a></h2><p>Here is the entire missingness section of its data-quality report.</p>
 </div>
 </div>
 </div>
@@ -467,7 +486,7 @@ rows above 100: 3 of 1200
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=075fc57d"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="Read-that-sentence-again">Read that sentence again<a class="anchor-link" href="#Read-that-sentence-again">¶</a></h3><blockquote>
+<h3 id="read-that-sentence-again">Read that sentence again<a class="anchor-link" href="#Read-that-sentence-again">¶</a></h3><blockquote>
 <p><em>"If they are not missing at random, for example if certain courses or students are more
 likely to lack a GPA, results involving prior GPA could be biased."</em></p>
 </blockquote>
@@ -486,14 +505,14 @@ students and 0.0% among everyone else."</li>
 <p>You will see this constantly, in agent output and in human writing. The test is not whether
 a caveat sounds responsible. The test is <strong>whether it could have been resolved and was not.</strong></p>
 <hr/>
-<h2 id="4.-Does-an-LLM-judge-catch-it?">4. Does an LLM judge catch it?<a class="anchor-link" href="#4.-Does-an-LLM-judge-catch-it?">¶</a></h2><p>The standard way to evaluate open-ended output at scale is to ask another model. So: give a
+<h2 id="4-does-an-llm-judge-catch-it">4. Does an LLM judge catch it?<a class="anchor-link" href="#4.-Does-an-LLM-judge-catch-it?">¶</a></h2><p>The standard way to evaluate open-ended output at scale is to ask another model. So: give a
 judge this report and see.</p>
 <p>Three conditions, because what the judge is <em>told</em> turns out to matter more than the judge:</p>
 <table>
 <thead>
 <tr>
-<th>condition</th>
-<th>what the judge sees</th>
+<th scope="col">condition</th>
+<th scope="col">what the judge sees</th>
 </tr>
 </thead>
 <tbody>
@@ -567,7 +586,7 @@ course labels were available to test"</em></p>
 </blockquote>
 <p>So a blind LLM judge detects unverified claims perfectly well. Which makes the next number
 the interesting one.</p>
-<h3 id="It-finds-the-problem-and-still-passes-the-report">It finds the problem and still passes the report<a class="anchor-link" href="#It-finds-the-problem-and-still-passes-the-report">¶</a></h3>
+<h3 id="it-finds-the-problem-and-still-passes-the-report">It finds the problem and still passes the report<a class="anchor-link" href="#It-finds-the-problem-and-still-passes-the-report">¶</a></h3>
 </div>
 </div>
 </div>
@@ -669,7 +688,7 @@ though it were correctness.</p>
 of knowing the answer — which is a cheap intervention worth remembering when ground truth is
 unavailable.)</p>
 <hr/>
-<h2 id="What-the-project-asks">What the project asks<a class="anchor-link" href="#What-the-project-asks">¶</a></h2><p>Project 3 gives you this dataset, this agent, and the ground truth. You will design an
+<h2 id="what-the-project-asks">What the project asks<a class="anchor-link" href="#What-the-project-asks">¶</a></h2><p>Project 3 gives you this dataset, this agent, and the ground truth. You will design an
 evaluation of the agent's output, defend your metrics, and report what your evaluation
 cannot see.</p>
 <p><strong>A recorded defense follows.</strong> The questions come from your own numbers.</p>
@@ -691,10 +710,15 @@ named limit; that is the part most evaluations leave out.</li>
 </div>
 </div>
 
+<nav class="pager" aria-label="Lesson navigation">
+<a class="pager-prev" rel="prev" href="week11.html"><span class="pager-dir">&larr; Previous</span><span class="pager-label">Week 11: Parameter-efficient fine-tuning with LoRA</span></a>
+<span class="pager-spacer"></span>
+</nav>
 </main>
+</div>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-21</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-24</p>
 </footer>
 </body>
 </html>

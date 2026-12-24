@@ -62,3 +62,163 @@ iframe { max-width: 100%; border-radius: 4px; }
 
 /* .nomath marks a shielded dollar amount for MathJax to skip.
    Deliberately unstyled: an unstyled span already inherits everything. */
+
+/* ------------------------------------------------------------------ *
+ * Reading the lessons as a book: contents beside the text, and a
+ * previous/next pair so twelve weeks read in order.
+ * ------------------------------------------------------------------ */
+
+/* The sidebar needs room the 900px article column does not have. */
+body.lesson { max-width: 1180px; }
+
+.lesson-shell {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: 2.5rem;
+  align-items: start;
+}
+
+/* Contents: sticky, so the structure stays visible while reading. */
+.toc {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.toc-title {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+  border: none;
+  margin: 0 0 0.6em;
+  padding: 0;
+}
+.toc ol { list-style: none; margin: 0; padding-left: 0; }
+.toc ol ol { padding-left: 0.75rem; }
+.toc li { margin: 0; }
+.toc a {
+  display: block;
+  padding: 0.2em 0 0.2em 0.7em;
+  border-left: 2px solid #e3e8ec;
+  color: var(--fg);
+  text-decoration: none;
+}
+.toc a:hover, .toc a:focus-visible {
+  border-left-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+  background: #f4f9fc;
+}
+
+/* Anchor targets should not land flush against the top of the viewport. */
+.lesson h2, .lesson h3 { scroll-margin-top: 1.2rem; }
+
+/* Previous / next */
+.pager {
+  display: flex;
+  gap: 1rem;
+  margin: 3rem 0 1rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid #ddd;
+}
+.pager a, .pager-spacer { flex: 1 1 0; min-width: 0; }
+.pager a {
+  display: block;
+  padding: 0.7em 0.9em;
+  border: 1px solid #dde3e8;
+  border-radius: 6px;
+  text-decoration: none;
+  color: var(--fg);
+}
+.pager a:hover, .pager a:focus-visible {
+  border-color: var(--accent-cyan);
+  background: #f4f9fc;
+}
+.pager-next { text-align: right; }
+.pager-dir {
+  display: block;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent-cyan);
+}
+.pager-label { display: block; font-size: 0.95rem; }
+
+/* ---- accessibility ---- */
+
+/* Visible only to assistive technology. */
+.visually-hidden {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A keyboard user must always be able to see where they are. */
+a:focus-visible, button:focus-visible, summary:focus-visible,
+details:focus-visible, [tabindex]:focus-visible {
+  outline: 3px solid var(--accent-cyan);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* The collapsible answer blocks should look clickable. */
+.rendered_html summary { cursor: pointer; }
+
+/* Scrollable regions must be reachable by keyboard, so they take focus;
+   give that focus a visible ring too. */
+.output_subarea:focus-visible, table:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* One column on a narrow screen: contents first, then the lesson. */
+@media (max-width: 900px) {
+  body.lesson { max-width: 900px; }
+  .lesson-shell { grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
+  .toc {
+    position: static;
+    max-height: none;
+    border: 1px solid #dde3e8;
+    border-radius: 6px;
+    padding: 0.9em 1em;
+    background: #fafcfd;
+  }
+  .pager { flex-direction: column; }
+  .pager-next { text-align: left; }
+  .pager-spacer { display: none; }
+}
+
+/* ---- the course outline on the lessons index ---- */
+.outline { margin-top: 1rem; }
+.outline-week {
+  margin: 0 0 1.6rem;
+  padding-left: 0.9rem;
+  border-left: 3px solid #e3e8ec;
+}
+.outline-week h3 { margin: 0 0 0.35em; font-size: 1.05rem; }
+.outline-week h3 a { text-decoration: none; }
+.outline-week h3 a:hover { text-decoration: underline; }
+.outline-sections {
+  margin: 0 0 0.35em;
+  padding-left: 1.4rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.outline-sections li { margin: 0.1em 0; }
+.outline-week .course-info { margin: 0.2em 0 0; font-size: 0.82rem; }

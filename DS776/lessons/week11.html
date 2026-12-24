@@ -20,7 +20,8 @@
       processEscapes: true
     },
     options: {
-      ignoreHtmlClass: 'nomath|output|input_area|highlight'
+      ignoreHtmlClass: 'nomath|output|input_area|highlight',
+      enableAssistiveMml: true
     },
     chtml: { scale: 0.95 }
   };
@@ -28,10 +29,33 @@
 <script id="MathJax-script" async
         src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
-<body>
+<body class="lesson">
 <a href="#main-content" class="skip-link">Skip to main content</a>
 <nav class="crumbs"><a href="../index.html">&larr; DS 776</a> &middot;
    <a href="index.html">Lessons</a></nav>
+<div class="lesson-shell">
+<nav class="toc" aria-labelledby="toc-heading">
+<h2 id="toc-heading" class="toc-title">On this page</h2>
+<ol>
+<li><a href="#what-this-lesson-does">What this lesson does</a></li>
+<li><a href="#1-why-training-costs-so-much-more-than-inference">1. Why training costs so much more than inference</a></li>
+<ol>
+<li><a href="#measuring-it-on-a-card-you-may-not-have">Measuring it on a card you may not have</a></li>
+</ol>
+<li><a href="#2-lora-train-a-small-correction-instead-of-the-weights">2. LoRA: train a small correction instead of the weights</a></li>
+<ol>
+<li><a href="#read-those-three-rows-again">Read those three rows again</a></li>
+</ol>
+<li><a href="#3-which-matrices-get-adapters-and-how-big-are-they">3. Which matrices get adapters, and how big are they</a></li>
+<li><a href="#4-does-it-actually-work">4. Does it actually work?</a></li>
+<ol>
+<li><a href="#the-baseline-is-the-whole-story">The baseline is the whole story</a></li>
+</ol>
+<li><a href="#5-the-adapter-is-the-deliverable">5. The adapter is the deliverable</a></li>
+<li><a href="#6-when-the-pool-is-not-enough">6. When the pool is not enough</a></li>
+<li><a href="#what-the-activity-asks">What the activity asks</a></li>
+</ol>
+</nav>
 <main id="main-content">
 
 <p class="course-info">Week 11</p>
@@ -46,7 +70,7 @@ does not fit is everything training needs <em>alongside</em> the weights.</p>
 <p>LoRA is the answer the field settled on, and it is strange enough to be worth seeing
 measured: you will train <strong>0.2% of a model's parameters</strong> and recover most of the benefit
 of training all of them.</p>
-<h3 id="What-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h3><ol>
+<h2 id="what-this-lesson-does">What this lesson does<a class="anchor-link" href="#What-this-lesson-does">¶</a></h2><ol>
 <li>Predicts the memory cost of full fine-tuning from arithmetic, then measures it.</li>
 <li>Shows that the prediction is why full fine-tuning of a 1.5B model cannot run on any GPU
 in this course's pool.</li>
@@ -60,7 +84,7 @@ in this course's pool.</li>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="1.-Why-training-costs-so-much-more-than-inference">1. Why training costs so much more than inference<a class="anchor-link" href="#1.-Why-training-costs-so-much-more-than-inference">¶</a></h2><p>Loading a model for <em>inference</em> costs about two bytes per parameter in fp16. A 1.5B model
+<h2 id="1-why-training-costs-so-much-more-than-inference">1. Why training costs so much more than inference<a class="anchor-link" href="#1.-Why-training-costs-so-much-more-than-inference">¶</a></h2><p>Loading a model for <em>inference</em> costs about two bytes per parameter in fp16. A 1.5B model
 is therefore about 3 GB, and that is the number people quote.</p>
 <p>Training is a different calculation, and the standard recipe is worth spelling out, because
 every term in it is forced:</p>
@@ -118,7 +142,7 @@ already see.</p>
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=0382b8e0"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="Measuring-it-on-a-card-you-may-not-have">Measuring it on a card you may not have<a class="anchor-link" href="#Measuring-it-on-a-card-you-may-not-have">¶</a></h3><p>There is a problem with demonstrating a memory limit: it depends on your hardware. A reader
+<h3 id="measuring-it-on-a-card-you-may-not-have">Measuring it on a card you may not have<a class="anchor-link" href="#Measuring-it-on-a-card-you-may-not-have">¶</a></h3><p>There is a problem with demonstrating a memory limit: it depends on your hardware. A reader
 on a 32 GB card sees full fine-tuning succeed; a reader on the pool's 16 GB T4 sees it fail.
 A lesson that says "this crashes" is then wrong for half its readers.</p>
 <p>So instead of relying on the card you happen to have, <code>memcap</code> <strong>imposes a ceiling</strong> with
@@ -231,7 +255,7 @@ Hold on to that figure — it is the thing LoRA has to beat.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="2.-LoRA:-train-a-small-correction-instead-of-the-weights">2. LoRA: train a small correction instead of the weights<a class="anchor-link" href="#2.-LoRA:-train-a-small-correction-instead-of-the-weights">¶</a></h2><p>A fine-tuned weight matrix is the original plus a change: $W' = W + \Delta W$. Full
+<h2 id="2-lora-train-a-small-correction-instead-of-the-weights">2. LoRA: train a small correction instead of the weights<a class="anchor-link" href="#2.-LoRA:-train-a-small-correction-instead-of-the-weights">¶</a></h2><p>A fine-tuned weight matrix is the original plus a change: $W' = W + \Delta W$. Full
 fine-tuning learns $\Delta W$ directly, which is why it costs one gradient and two optimizer
 moments for every entry in $W$.</p>
 <p>LoRA's claim is that $\Delta W$ does not need to be a full-rank matrix. It factors it:</p>
@@ -292,7 +316,7 @@ correction is.</li>
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=d5b3cde9"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="Read-those-three-rows-again">Read those three rows again<a class="anchor-link" href="#Read-those-three-rows-again">¶</a></h3><p>The peak is <strong>the same under every ceiling</strong> — and the same with no ceiling at all.</p>
+<h3 id="read-those-three-rows-again">Read those three rows again<a class="anchor-link" href="#Read-those-three-rows-again">¶</a></h3><p>The peak is <strong>the same under every ceiling</strong> — and the same with no ceiling at all.</p>
 <p>That is the real lesson, and it is easy to miss because it looks like a null result. Memory
 use here is a property of <strong>the recipe</strong>, not of the card. LoRA does not fit into 16 GB by
 being frugal when it is watched; it simply never allocates the things that made full
@@ -357,7 +381,7 @@ params   708x fewer trained (2,179,072 of 1,545,893,376 = 0.141%)
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="3.-Which-matrices-get-adapters,-and-how-big-are-they">3. Which matrices get adapters, and how big are they<a class="anchor-link" href="#3.-Which-matrices-get-adapters,-and-how-big-are-they">¶</a></h2><p><code>target_modules=["q_proj", "v_proj"]</code> in the config above is a choice, not a default worth
+<h2 id="3-which-matrices-get-adapters-and-how-big-are-they">3. Which matrices get adapters, and how big are they<a class="anchor-link" href="#3.-Which-matrices-get-adapters,-and-how-big-are-they">¶</a></h2><p><code>target_modules=["q_proj", "v_proj"]</code> in the config above is a choice, not a default worth
 ignoring. It attaches adapters to the query and value projections of every attention block
 and leaves everything else — the key projection, the output projection, the whole MLP —
 untouched.</p>
@@ -431,7 +455,7 @@ so <code>v_proj</code> projects to a narrower space than <code>q_proj</code> doe
 not one number — it is whatever the matrix you attached to happens to be.</p>
 <p>Nothing else in the model carries a gradient.</p>
 <hr/>
-<h2 id="4.-Does-it-actually-work?">4. Does it actually work?<a class="anchor-link" href="#4.-Does-it-actually-work?">¶</a></h2><p>Everything so far was about cost. A cheap method that does not learn is not a bargain, so
+<h2 id="4-does-it-actually-work">4. Does it actually work?<a class="anchor-link" href="#4.-Does-it-actually-work?">¶</a></h2><p>Everything so far was about cost. A cheap method that does not learn is not a bargain, so
 now fine-tune a model on a real task and measure whether it helped.</p>
 <p>The task is three-class sentiment on tweets (<code>cardiffnlp/tweet_eval</code>). The script is
 <code>train_lora.py</code>; submit it the same way you have submitted every job this term.</p>
@@ -496,7 +520,7 @@ running on your NVIDIA GeForce RTX 5090 (34.2 GB)
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=82abf44f"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
-<h3 id="The-baseline-is-the-whole-story">The baseline is the whole story<a class="anchor-link" href="#The-baseline-is-the-whole-story">¶</a></h3><p>Three numbers matter, and two of them are easy to skip past.</p>
+<h3 id="the-baseline-is-the-whole-story">The baseline is the whole story<a class="anchor-link" href="#The-baseline-is-the-whole-story">¶</a></h3><p>Three numbers matter, and two of them are easy to skip past.</p>
 </div>
 </div>
 </div>
@@ -563,7 +587,7 @@ evaluation set is 500 rows, and a couple of points either way is noise rather th
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="5.-The-adapter-is-the-deliverable">5. The adapter is the deliverable<a class="anchor-link" href="#5.-The-adapter-is-the-deliverable">¶</a></h2><p>Because only $A$ and $B$ trained, the thing you saved is not a model. It is the correction.</p>
+<h2 id="5-the-adapter-is-the-deliverable">5. The adapter is the deliverable<a class="anchor-link" href="#5.-The-adapter-is-the-deliverable">¶</a></h2><p>Because only $A$ and $B$ trained, the thing you saved is not a model. It is the correction.</p>
 </div>
 </div>
 </div>
@@ -621,7 +645,7 @@ with no adapter and no inference overhead — at the cost of no longer being abl
 detach it.</li>
 </ul>
 <hr/>
-<h2 id="6.-When-the-pool-is-not-enough">6. When the pool is not enough<a class="anchor-link" href="#6.-When-the-pool-is-not-enough">¶</a></h2><p>Every job this term has gone through one call, and you have never named a provider, chosen
+<h2 id="6-when-the-pool-is-not-enough">6. When the pool is not enough<a class="anchor-link" href="#6.-When-the-pool-is-not-enough">¶</a></h2><p>Every job this term has gone through one call, and you have never named a provider, chosen
 a GPU model, or held a credential that can spend money. For a final project that may want
 more than the pool allows, <code>OUTGROWING_THE_POOL.md</code> lifts the curtain: the same call against
 your own account, the raw <code>run_uv_job</code> underneath it, and how to resume a long training run
@@ -630,8 +654,8 @@ across several short jobs.</p>
 <table>
 <thead>
 <tr>
-<th>Situation</th>
-<th>What to do</th>
+<th scope="col">Situation</th>
+<th scope="col">What to do</th>
 </tr>
 </thead>
 <tbody>
@@ -660,7 +684,7 @@ across several short jobs.</p>
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
-<h2 id="What-the-activity-asks">What the activity asks<a class="anchor-link" href="#What-the-activity-asks">¶</a></h2><p>Activity 9 gives you the same script and asks you to make three choices and defend them
+<h2 id="what-the-activity-asks">What the activity asks<a class="anchor-link" href="#What-the-activity-asks">¶</a></h2><p>Activity 9 gives you the same script and asks you to make three choices and defend them
 with measurements: <strong>the rank $r$</strong>, <strong>which modules to adapt</strong>, and <strong>how much data to
 train on</strong>. One of those three matters considerably more than the other two, and finding out
 which is the point.</p>
@@ -677,10 +701,15 @@ the next thing you measure inherits the mess.</li>
 </div>
 </div>
 
+<nav class="pager" aria-label="Lesson navigation">
+<a class="pager-prev" rel="prev" href="week10.html"><span class="pager-dir">&larr; Previous</span><span class="pager-label">Week 10: Retrieval-augmented generation</span></a>
+<a class="pager-next" rel="next" href="week12.html"><span class="pager-dir">Next &rarr;</span><span class="pager-label">Week 12: Evaluation and error analysis</span></a>
+</nav>
 </main>
+</div>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-21</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-24</p>
 </footer>
 </body>
 </html>
