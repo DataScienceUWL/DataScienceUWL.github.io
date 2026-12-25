@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Setting up | DS 776</title>
+<meta name="description" content="Four ways to run the course; pick the first that describes you">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<nav class="crumbs"><a href="index.html">&larr; DS 776</a></nav>
+<main id="main-content">
+
+<h1>Setting up</h1>
+<p class="course-info">DS 776 &mdash; Deep Learning: NLP and Generative AI &middot; Four ways to run the course; pick the first that describes you</p>
+
+<p><strong>Budget 45 minutes in week 1.</strong> Week 1 is deliberately
+the lightest week of the term so this has room to go wrong without
+costing you anything.</p>
+<p>There are four ways to run this course. <strong>Pick one</strong> —
+the first that describes you. Whichever you pick, every notebook is
+identical and every assignment is submitted the same way.</p>
+<table>
+<thead>
+<tr class="header">
+<th scope="col"></th>
+<th scope="col">You are</th>
+<th scope="col">Path</th>
+<th scope="col">GPU work runs</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>A</strong></td>
+<td>on a PC with an NVIDIA GPU (8 GB or more)</td>
+<td>native install</td>
+<td>on your own card</td>
+</tr>
+<tr class="even">
+<td><strong>B</strong></td>
+<td>on your own computer, no GPU or a Mac</td>
+<td>native install</td>
+<td>submitted to the course pool</td>
+</tr>
+<tr class="odd">
+<td><strong>C</strong></td>
+<td>unable or unwilling to install things</td>
+<td>Codespaces, in a browser</td>
+<td>submitted to the course pool</td>
+</tr>
+<tr class="even">
+<td><strong>D</strong></td>
+<td>locked out of everything else</td>
+<td>Google Colab</td>
+<td>in the Colab tab</td>
+</tr>
+</tbody>
+</table>
+<p>If you are not sure between A and B, do B. Then run
+<code>ds776_jobs.doctor()</code>, which will tell you whether your
+machine qualifies for A, and switching later costs one command.</p>
+<hr />
+<h2 id="path-a--your-own-nvidia-gpu">Path A — your own NVIDIA GPU</h2>
+<p>Nothing in this course needs more than about <strong>6 GB of
+VRAM</strong>, so anything from roughly 8 GB up runs the entire term
+locally: no queue, no waiting, no cost. A gaming PC bought in the last
+five years almost certainly qualifies.</p>
+<pre class="bash"><code>git clone https://github.com/DataScienceUWL/DS776.git
+cd DS776
+python -m venv .venv &amp;&amp; . .venv/Scripts/activate      # Windows
+# python -m venv .venv &amp;&amp; source .venv/bin/activate   # macOS / Linux
+
+pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu128
+pip install &quot;ds776-jobs @ git+https://github.com/DataScienceUWL/ds776-jobs@v1&quot;
+
+python verify_setup.py</code></pre>
+<p>The CUDA wheels are about 2.5 GB, so give the install a few
+minutes.</p>
+<p><strong>Windows users:</strong> this works in plain Windows Python.
+You do not need WSL, Docker, or Linux. If you already use WSL, install
+inside WSL instead and it works the same.</p>
+<h2 id="path-b--your-own-computer-cpu-only">Path B — your own computer,
+CPU only</h2>
+<p>Same thing with one word changed: <code>cpu</code> instead of
+<code>cu128</code>. The download is about 2.5 GB smaller and there are
+no drivers to match, which is why this is the path most people should
+take.</p>
+<pre class="bash"><code>git clone https://github.com/DataScienceUWL/DS776.git
+cd DS776
+python -m venv .venv &amp;&amp; . .venv/Scripts/activate      # Windows
+# python -m venv .venv &amp;&amp; source .venv/bin/activate   # macOS / Linux
+
+pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+pip install &quot;ds776-jobs @ git+https://github.com/DataScienceUWL/ds776-jobs@v1&quot;
+
+python verify_setup.py</code></pre>
+<p><strong>This is not a degraded path.</strong> Weeks 1 through 10 were
+built and tested on CPU. The GPU work is submitted as a job from week 7
+on, and a submitted job runs at the same speed whatever you submitted it
+from.</p>
+<p><strong>Apple Silicon:</strong> use this path. Torch will find your
+<code>mps</code> device for small things; the course does not depend on
+it.</p>
+<h2 id="path-c--codespaces-in-a-browser">Path C — Codespaces, in a
+browser</h2>
+<p>If installing Python is a problem — a locked-down work laptop, a
+Chromebook, an install that has already failed twice — open the
+repository in a GitHub Codespace. It is the same environment as path B,
+prebuilt, running on GitHub's machines, reachable from any browser.</p>
+<ol type="1">
+<li>Sign in to GitHub and apply for the <strong>Student Developer
+Pack</strong> at <a
+href="https://education.github.com/pack">https://education.github.com/pack</a>
+using your UWL email. Do this in week 1; approval is usually quick but
+not instant.</li>
+<li>Open the course repository and click <strong>Code → Codespaces →
+Create codespace</strong>.</li>
+<li>Wait for it to build the first time, then open any notebook.</li>
+</ol>
+<p>Codespaces comes with a monthly allowance, counted in
+<strong>core-hours</strong>. On the 2-core machine this course is
+configured for, each hour of use costs two core-hours:</p>
+<table>
+<thead>
+<tr class="header">
+<th scope="col">Your account</th>
+<th scope="col">Core-hours / month</th>
+<th scope="col">Hours of actual use</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A free GitHub account</td>
+<td>about <strong>120</strong></td>
+<td>about <strong>60</strong></td>
+</tr>
+<tr class="even">
+<td>With the Student Developer Pack (which includes Pro)</td>
+<td>about <strong>180</strong></td>
+<td>about <strong>90</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Hands-on work in this course runs four to five hours in a typical
+week, so <strong>even the free allowance is roughly three times what you
+need.</strong> Applying for the pack is worth doing and is not
+required.</p>
+<p>Two habits keep you clear of the ceiling, and they guard
+<strong>different</strong> limits:</p>
+<ul>
+<li><strong>Stop your codespace when you finish for the day.</strong> It
+keeps running — and keeps spending core-hours — if you only close the
+tab. Use the Codespaces menu → <strong>Stop</strong>. Do not leave a
+long cell running overnight in a browser tab.</li>
+<li><strong>Delete your codespace when you finish a week's
+work</strong>, and create a fresh one next time. This is the one most
+people get wrong: <strong>storage is counted for as long as the
+codespace exists, including while it is stopped.</strong> The storage
+allowance is about 15 GB-months and a codespace for this course occupies
+rather more than that if it sits there, so stopping is <em>not</em> the
+same as deleting. A fresh one opens ready to use, because the
+environment is prebuilt, and your notebooks live in your own repository
+— nothing is lost.</li>
+</ul>
+<blockquote>
+<p>These are GitHub's allowances, not something this course operates,
+and GitHub changes them from time to time. Check <a
+href="https://github.com/features/codespaces">https://github.com/features/codespaces</a>
+for the current terms. If they change in a way that matters, path B or D
+still works and nothing in your notebooks has to change.</p>
+</blockquote>
+<h2 id="path-d--google-colab">Path D — Google Colab</h2>
+<p>The last resort, and a completely legitimate one. Nothing is
+installed, it runs in a browser, and it has a free GPU.</p>
+<p>At the top of any notebook:</p>
+<pre class="python"><code>!pip install -q transformers==4.56.1 datasets==4.0.0 torchinfo==1.8.0
+!pip install -q &quot;ds776-jobs @ git+https://github.com/DataScienceUWL/ds776-jobs@v1&quot;</code></pre>
+<p>Two things to watch. <strong>Colab forgets everything when it
+disconnects</strong>, so download your notebook before you close it — a
+lost afternoon's work is the standard Colab injury. And <strong>Colab's
+free GPU comes and goes</strong>; when it is gone, you get CPU, which is
+why submitted jobs are still the reliable path for the heavy weeks.</p>
+<hr />
+<h2 id="your-two-keys">Your two keys</h2>
+<p>Neither is needed before week 6. Both come from Canvas.</p>
+<table>
+<thead>
+<tr class="header">
+<th scope="col"></th>
+<th scope="col">What it is</th>
+<th scope="col">Needed from</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>DS776_JOB_KEY</code></td>
+<td>your access to the course GPU pool, with your own minute budget</td>
+<td>week 7</td>
+</tr>
+<tr class="even">
+<td><code>OPENROUTER_API_KEY</code></td>
+<td>LLM API calls, about $10 of credit for the term</td>
+<td>week 6</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Keys go in your environment, never in a notebook.</strong> A
+key pasted into a cell ends up in your submitted <code>.ipynb</code>,
+which is a file you hand to your instructor and, in the real world, the
+single most common way credentials leak.</p>
+<pre class="bash"><code># macOS / Linux -- add to ~/.bashrc or ~/.zshrc
+export DS776_JOB_KEY=ds776_xxxxxxxx
+export OPENROUTER_API_KEY=sk-or-xxxxxxxx</code></pre>
+<pre class="powershell"><code># Windows PowerShell, permanently
+setx DS776_JOB_KEY &quot;ds776_xxxxxxxx&quot;
+setx OPENROUTER_API_KEY &quot;sk-or-xxxxxxxx&quot;</code></pre>
+<p>In <strong>Codespaces</strong>, add them under your repository's
+<em>Settings → Secrets and variables → Codespaces</em> instead, and they
+appear in every codespace you open. In <strong>Colab</strong>, use the
+key icon in the left sidebar (Secrets), not a cell.</p>
+<p>If a key does leak, say so immediately — it is rotated in two minutes
+and nothing bad happens. Hiding it is the only version of this that
+causes real trouble.</p>
+<hr />
+<h2 id="check-it">Check it</h2>
+<pre class="bash"><code>python verify_setup.py</code></pre>
+<p>It names every version it found, tells you whether your GPU
+qualifies, and for anything broken it prints the specific command that
+fixes it. A clean run ends with <em>"Setup is good."</em></p>
+<p>It is normal for <code>DS776_JOB_KEY</code> and
+<code>OPENROUTER_API_KEY</code> to show as not set in week 1.</p>
+<p><strong>If it fails:</strong> run it again, read the
+<code>fix:</code> line, and if that does not do it, post the whole
+output in Slack. The whole output — not "it didn't work" — is usually
+enough for a one-line answer.</p>
+</main>
+<footer>
+<p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
+   <a href="index.html">Course resources</a> &middot; Updated 2026-12-25</p>
+</footer>
+</body>
+</html>
