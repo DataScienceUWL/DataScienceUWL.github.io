@@ -74,6 +74,33 @@
 <p class="run-links"><a href="https://raw.githubusercontent.com/DataScienceUWL/DS776/main/Lessons/Week_01/L01_Training_Loop.ipynb" download>Download the notebook</a><a href="https://github.com/DataScienceUWL/DS776/blob/main/Lessons/Week_01/L01_Training_Loop.ipynb">View on GitHub</a><a href="https://codespaces.new/DataScienceUWL/DS776">Open in a Codespace</a></p>
 <p class="course-info">Already cloned the course repository? It is at <code>Lessons/Week_01/L01_Training_Loop.ipynb</code>.</p>
 </aside>
+<section class="objectives" aria-labelledby="obj-heading">
+<h2 id="obj-heading">What you should get out of this lesson</h2>
+<h3 class="deeper-kind">Do</h3>
+<p class="obj-blurb">Be able to write it and get it right yourself.</p>
+<ul class="obj-list">
+  <li>Write the five-step training loop — zero the gradients, forward, compute the loss, backward, step — so that it runs and the loss falls.</li>
+  <li>Build a network with the right shape for the task: the right number of inputs, the right number of class scores out, and at least one hidden layer.</li>
+  <li>End a classifier on a plain Linear layer, with no softmax, because the loss function applies it.</li>
+  <li>Record training and test loss once per epoch and plot both on the same axes.</li>
+</ul>
+<h3 class="deeper-kind">Explain</h3>
+<p class="obj-blurb">Be able to say what it does and why, in plain words.</p>
+<ul class="obj-list">
+  <li>Explain what it means when training loss keeps falling while test loss flattens or rises, and name that gap overfitting.</li>
+  <li>Explain why a network with no hidden layer, or with no nonlinearity between layers, can only draw a straight boundary however large it is.</li>
+  <li>Compare a prediction made before running against the measured result, and say what the difference tells you.</li>
+</ul>
+<h3 class="deeper-kind">Name only</h3>
+<p class="obj-blurb">Know the word and what it is for. <strong>Not assessed &mdash; nothing in this course asks you to derive these.</strong></p>
+<ul class="obj-list">
+  <li>Know that <strong>backpropagation</strong> is the name for how the gradients get computed, and that calling .backward() is what starts it.</li>
+  <li>Know that <strong>automatic differentiation</strong> is what PyTorch is doing so that you never differentiate anything yourself.</li>
+  <li>Know that a <strong>gradient</strong> tells you which direction reduces the loss, and roughly how steeply.</li>
+  <li>Know that a <strong>learning rate</strong> scales how big a step each update takes, and that too large diverges while too small crawls.</li>
+</ul>
+<p class="course-info">No calculus or linear algebra is needed anywhere in this course. If something here looks as though it is, that is a mistake worth reporting.</p>
+</section>
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=1fad861f"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
@@ -132,7 +159,7 @@ functions. Everything here is the standard library you would use at work.</p>
 </div>
 </div>
 </div>
-<div class="cell border-box-sizing text_cell rendered" id="cell-id=a92d910a"><div class="prompt input_prompt">
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=4d1e7303"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
 <hr/>
@@ -514,8 +541,18 @@ smaller. That's the gradient, and PyTorch computes it for you.</p>
 <p>When a tensor has <code>requires_grad=True</code>, PyTorch records every operation applied to it.
 Calling <code>.backward()</code> on the final result walks that record backward and fills in <code>.grad</code>
 on each input.</p>
-<p>Here it is on something small enough to check by hand. For $L = 3w^2 + 2w$, calculus gives
-$dL/dw = 6w + 2$, so at $w = 4$ the gradient should be 26.</p>
+<p><strong>You do not need calculus for this course</strong>, and you do not need it here. What matters is
+that <code>.backward()</code> produces the right number, and we can show that on an example small
+enough to verify.</p>
+<p>Take $L = 3w^2 + 2w$ at $w = 4$. The gradient PyTorch should produce is <strong>26</strong>.</p>
+<blockquote>
+<p>If you have had calculus, that is $dL/dw = 6w + 2$ evaluated at 4, and you can check it in
+your head. <strong>If you have not, take the 26 on trust</strong> — the point of the cell below is only
+that PyTorch arrives at it on its own, which is what lets you never do this by hand again.</p>
+</blockquote>
+<p>The names for what it is doing are <strong>backpropagation</strong> and <strong>automatic differentiation</strong>.
+Knowing those two words is genuinely all this course asks of you: nothing here or later
+expects you to derive a gradient, and no assignment will.</p>
 </div>
 </div>
 </div>
@@ -935,6 +972,10 @@ detail that catches most people the first time.</p>
   <li><a href="https://www.statlearning.com/">ISLR / ISLP chapter 10 — Deep Learning</a> <span class="deeper-mins">40 min</span> <span class="deeper-mins">read</span><br><span class="deeper-why">The chapter DS 740 most likely used, free as a PDF from the authors. Read 10.1 and 10.2 only; this course covers the rest itself.</span></li>
   <li><a href="https://www.3blue1brown.com/lessons/gradient-descent">3Blue1Brown — Gradient descent</a> <span class="deeper-mins">21 min</span> <span class="deeper-mins">watch</span><br><span class="deeper-why">Why following the slope downhill finds a minimum. Week 1 writes this loop by hand, so the intuition pays off immediately.</span></li>
   <li><a href="https://statquest.org/video-index/">StatQuest — video index</a> <span class="deeper-mins">watch</span><br><span class="deeper-why">Josh Starmer&#x27;s own index of every StatQuest video, by topic. The place to go for a cheerful 10-minute version of any statistics or machine learning idea in this course.</span></li>
+  <li><a href="https://developers.google.com/machine-learning/crash-course/logistic-regression/loss-regularization">Google MLCC — Loss for logistic regression (log loss)</a> <span class="deeper-mins">15 min</span> <span class="deeper-mins">read</span><br><span class="deeper-why">Cross-entropy under its other name. You type nn.CrossEntropyLoss() in four different weeks; this is what it measures, with no calculus.</span></li>
+  <li><a href="https://developers.google.com/machine-learning/crash-course/embeddings">Google MLCC — Embeddings</a> <span class="deeper-mins">25 min</span> <span class="deeper-mins">read</span><br><span class="deeper-why">What an embedding is and what it means for two of them to be close. Weeks 9 and 10 assume this from the first cell.</span></li>
+  <li><a href="https://www.3blue1brown.com/lessons/dot-products">3Blue1Brown — Dot products</a> <span class="deeper-mins">17 min</span> <span class="deeper-mins">watch</span><br><span class="deeper-why">Cosine similarity is a dot product between two normalised vectors. This is the geometric picture, which is all you need -- weeks 9 and 10 never ask you to compute one by hand.</span></li>
+  <li><a href="https://developers.google.com/machine-learning/glossary">Google ML Glossary</a> <span class="deeper-mins">read</span><br><span class="deeper-why">Every term in this course, defined in a paragraph. The right tool when you need to know what a word means rather than how the thing works.</span></li>
 </ul>
 <h3 class="deeper-kind">If you have not</h3>
 <ul class="deeper-list">
@@ -955,7 +996,7 @@ detail that catches most people the first time.</p>
 </div>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-24</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2026-12-26</p>
 </footer>
 </body>
 </html>
