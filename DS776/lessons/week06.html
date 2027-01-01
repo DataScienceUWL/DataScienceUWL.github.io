@@ -42,6 +42,9 @@
 <li><a href="#3-arm-2-fine-tuning-the-whole-model">3. Arm 2 — fine-tuning the whole model</a></li>
 <li><a href="#4-arm-3-an-llm-with-no-labels-at-all">4. Arm 3 — an LLM, with no labels at all</a></li>
 <li><a href="#5-the-number-that-looks-best-is-the-one-you-should-trust-least">5. The number that looks best is the one you should trust least</a></li>
+<ol>
+<li><a href="#accuracy-is-not-the-only-number-and-often-not-the-right-one">Accuracy is not the only number, and often not the right one</a></li>
+</ol>
 <li><a href="#6-the-label-is-not-the-construct">6. The label is not the construct</a></li>
 <li><a href="#7-putting-cost-and-latency-beside-accuracy">7. Putting cost and latency beside accuracy</a></li>
 <li><a href="#where-this-goes-next">Where this goes next</a></li>
@@ -56,6 +59,23 @@
 <p class="run-links"><a href="https://raw.githubusercontent.com/DataScienceUWL/DS776/main/Lessons/Week_06/L06_Text_Classification.ipynb" download>Download the notebook</a><a href="https://github.com/DataScienceUWL/DS776/blob/main/Lessons/Week_06/L06_Text_Classification.ipynb">View on GitHub</a><a href="https://codespaces.new/DataScienceUWL/DS776">Open in a Codespace</a></p>
 <p class="course-info">Already cloned the course repository? It is at <code>Lessons/Week_06/L06_Text_Classification.ipynb</code>.</p>
 </aside>
+<section class="objectives" aria-labelledby="obj-heading">
+<h2 id="obj-heading">What you should get out of this lesson</h2>
+<h3 class="deeper-kind">Do</h3>
+<p class="obj-blurb">Be able to write it and get it right yourself.</p>
+<ul class="obj-list">
+  <li>Build the same classifier three ways -- frozen embeddings with logistic regression, a full fine-tune, and an LLM with no labels at all -- and report them side by side.</li>
+  <li>Report <strong>F1</strong> alongside accuracy, and say which the use case cares about when the classes are not equally costly to get wrong.</li>
+  <li>Put cost and latency in the same table as accuracy.</li>
+</ul>
+<h3 class="deeper-kind">Explain</h3>
+<p class="obj-blurb">Be able to say what it does and why, in plain words.</p>
+<ul class="obj-list">
+  <li>Explain why the best-looking number is the one to trust least, and name at least one way your own comparison could be unfair.</li>
+  <li>Explain why the label is not the construct -- that a model can score well on labels that do not measure what you care about.</li>
+</ul>
+<p class="course-info">No calculus or linear algebra is needed anywhere in this course. If something here looks as though it is, that is a mistake worth reporting.</p>
+</section>
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=b102e6c7"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
@@ -628,6 +648,24 @@ task.</p>
 <p><strong>Always report answered and refused separately.</strong> An accuracy figure without its
 denominator is not a measurement.</p>
 </blockquote>
+<h3 id="accuracy-is-not-the-only-number-and-often-not-the-right-one">Accuracy is not the only number, and often not the right one<a class="anchor-link" href="#Accuracy-is-not-the-only-number,-and-often-not-the-right-one">¶</a></h3><p>Accuracy is the share of predictions that were correct. It answers one question and hides
+two others, which matter whenever the two kinds of mistake are not equally expensive:</p>
+<ul>
+<li><strong>Precision</strong> — of the items you <em>flagged</em>, how many deserved it. Low precision means
+false alarms, and someone has to work through them.</li>
+<li><strong>Recall</strong> — of the items that deserved flagging, how many you <em>caught</em>. Low recall means
+misses, and nobody finds out until later.</li>
+</ul>
+<p>You can always buy one with the other. Flag everything and recall is perfect while precision
+collapses; flag only the certainties and the reverse happens. <strong>F1</strong> is the single number
+that refuses to let you do that — it stays low unless precision <em>and</em> recall are both
+respectable, which is why it is the one reported when classes are imbalanced or when the
+costs are lopsided.</p>
+<p>Which to optimise is a question about consequences, not about models. Screening for a
+condition where a miss is dangerous and a false alarm costs a second look: favour recall.
+Auto-rejecting applications where a wrong rejection is unfair and a missed bad one gets
+caught downstream: favour precision. <strong>The project asks you to report F1 beside accuracy and
+to say which your use case cares about</strong> — that sentence, not the arithmetic, is the point.</p>
 <hr/>
 <h2 id="6-the-label-is-not-the-construct">6. The label is not the construct<a class="anchor-link" href="#6.-The-label-is-not-the-construct">¶</a></h2>
 </div>
@@ -958,7 +996,7 @@ for you.</p>
 </div>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-24</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2027-01-01</p>
 </footer>
 </body>
 </html>

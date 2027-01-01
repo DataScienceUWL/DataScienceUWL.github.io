@@ -58,6 +58,27 @@
 <p class="run-links"><a href="https://raw.githubusercontent.com/DataScienceUWL/DS776/main/Lessons/Week_03/L03_Transfer_Learning.ipynb" download>Download the notebook</a><a href="https://github.com/DataScienceUWL/DS776/blob/main/Lessons/Week_03/L03_Transfer_Learning.ipynb">View on GitHub</a><a href="https://codespaces.new/DataScienceUWL/DS776">Open in a Codespace</a></p>
 <p class="course-info">Already cloned the course repository? It is at <code>Lessons/Week_03/L03_Transfer_Learning.ipynb</code>.</p>
 </aside>
+<section class="objectives" aria-labelledby="obj-heading">
+<h2 id="obj-heading">What you should get out of this lesson</h2>
+<h3 class="deeper-kind">Do</h3>
+<p class="obj-blurb">Be able to write it and get it right yourself.</p>
+<ul class="obj-list">
+  <li>Replace a pretrained model&#x27;s head and train only that, leaving the backbone frozen.</li>
+  <li>Fine-tune the whole model at a much smaller learning rate, and compare all three approaches on the same data.</li>
+</ul>
+<h3 class="deeper-kind">Explain</h3>
+<p class="obj-blurb">Be able to say what it does and why, in plain words.</p>
+<ul class="obj-list">
+  <li>Explain why a model pretrained on other images helps here at all, and why training from scratch on 2,000 images loses.</li>
+  <li>Explain why fine-tuning needs a smaller learning rate than training a fresh head.</li>
+</ul>
+<h3 class="deeper-kind">Name only</h3>
+<p class="obj-blurb">Know the word and what it is for. <strong>Not assessed &mdash; nothing in this course asks you to derive these.</strong></p>
+<ul class="obj-list">
+  <li>Recognise the other vision task shapes by their OUTPUT -- <strong>classification</strong> gives one label per image, <strong>object detection</strong> gives boxes, <strong>segmentation</strong> gives a label per pixel, <strong>OCR</strong> gives text -- and know a pretrained model exists for each.</li>
+</ul>
+<p class="course-info">No calculus or linear algebra is needed anywhere in this course. If something here looks as though it is, that is a mistake worth reporting.</p>
+</section>
 <div class="cell border-box-sizing text_cell rendered" id="cell-id=9aeb0e4e"><div class="prompt input_prompt">
 </div><div class="inner_cell">
 <div class="text_cell_render border-box-sizing rendered_html">
@@ -568,6 +589,11 @@ differ mainly in what the output looks like:</p>
 <td>medical imaging, defect maps</td>
 </tr>
 <tr>
+<td><strong>OCR</strong></td>
+<td>the text in the image</td>
+<td>invoices, forms, labels, signage</td>
+</tr>
+<tr>
 <td><strong>Depth / pose</strong></td>
 <td>a number or skeleton per pixel</td>
 <td>robotics, AR</td>
@@ -577,6 +603,14 @@ differ mainly in what the output looks like:</p>
 <p>You will not build these. The point is to recognize the shape of the problem and know that
 pretrained models exist for each — the <code>pipeline()</code> call below is genuinely all it takes to
 run a modern detector.</p>
+<p>Recognizing the shape is most of the work, and real problems are usually two shapes stacked.
+A student in a previous run of this course built a phone app that photographed a rack of gift
+cards and worked out which ones needed restocking. That is <strong>detection</strong> to find each card on
+the rack, then <strong>classification</strong> or <strong>OCR</strong> to tell which brand it is — and the hard part was
+none of the modelling. It was that cards overlap, the rack is photographed at an angle, and the
+lighting in a shop is nothing like the lighting in a dataset. If you take one thing from this
+section, take that: the task shape tells you which pretrained model to reach for, and the
+conditions your photos were taken in tell you whether it will work.</p>
 </div>
 </div>
 </div>
@@ -606,9 +640,9 @@ run a modern detector.</p>
 <div class="output">
 <div class="output_area">
 <div class="prompt"></div>
-<div class="output_subarea output_widget_view" id="2c7ccee4-5c8f-47f8-8498-cb7c52a2252d">
+<div class="output_subarea output_widget_view" id="bda4f627-e657-49af-ad5f-109de4dc64fb">
 <script type="text/javascript">
-var element = $('#2c7ccee4-5c8f-47f8-8498-cb7c52a2252d');
+var element = $('#bda4f627-e657-49af-ad5f-109de4dc64fb');
 </script>
 <script type="application/vnd.jupyter.widget-view+json">
 {"model_id": "e301ed380fe6494aba899eca5c453214", "version_major": 2, "version_minor": 0}
@@ -684,7 +718,7 @@ feature extraction stops being enough.</p>
 </div>
 <footer>
 <p>DS 776 &middot; University of Wisconsin&ndash;La Crosse &middot;
-   <a href="index.html">All lessons</a> &middot; Updated 2026-12-24</p>
+   <a href="index.html">All lessons</a> &middot; Updated 2027-01-01</p>
 </footer>
 </body>
 </html>
